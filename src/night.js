@@ -1,3 +1,4 @@
+import { safeNightPath } from './folders.js';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
@@ -87,9 +88,9 @@ async function keepWatch({ until, project, target, log, plan, handle, planFile }
 }
 
 export async function runNight({ root, name, target, options = {}, parts, model }) {
-  const stateDir = path.join(root, 'state', name);
+  const stateDir = safeNightPath(path.join(root, 'state'), name);
   const workDir = path.join(root, 'work');
-  const runDir = path.join(root, 'runs', name);
+  const runDir = safeNightPath(path.join(root, 'runs'), name);
   for (const dir of [stateDir, workDir, runDir]) mkdirSync(dir, { recursive: true });
   takeLock(path.join(root, 'state', 'lock.json'));
 
@@ -97,10 +98,6 @@ export async function runNight({ root, name, target, options = {}, parts, model 
   const before = readLog(logFile).events;
   const done = new Set(before.filter((event) => event.type === 'finished').map((event) => event.id));
   const log = openLog(logFile);
-  const orphans = parts.processes.stopAll();
-  if (!before.length) log.write({ type: 'night-start', project: target.name });
-  log.write({ type: 'process-start', pid: process.pid, resumed: before.length > 0, done: done.size, orphans });
-
   let stopping = false;
   const stop = () => {
     stopping = true;
@@ -110,6 +107,10 @@ export async function runNight({ root, name, target, options = {}, parts, model 
   };
   process.once('SIGTERM', stop);
   process.once('SIGINT', stop);
+
+  const orphans = parts.processes.stopAll();
+  if (!before.length) log.write({ type: 'night-start', project: target.name });
+  log.write({ type: 'process-start', pid: process.pid, resumed: before.length > 0, done: done.size, orphans });
 
   try {
     const project = createProject({ repo: path.resolve(root, target.repo), workDir, target, log, measure: parts.runSuite });

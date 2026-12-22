@@ -20,6 +20,7 @@ import { runSkip } from './runner.js';
 import { createSonar } from './sonar.js';
 import { runSuite } from './suite.js';
 import { readTarget } from './target.js';
+import { safeNightPath } from './folders.js';
 import { tirionModel } from './tirion-model.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -42,14 +43,6 @@ function nextTime(text) {
   time.setHours(hours, minutes, 0, 0);
   if (time <= new Date()) time.setDate(time.getDate() + 1);
   return time.getTime();
-}
-
-export function safeNightPath(base, name) {
-  if (typeof name !== 'string' || !/^[A-Za-z0-9][\w-]{0,40}$/.test(name)) throw new Error('Night must match /^[A-Za-z0-9][\\w-]{0,40}$/');
-  const resolvedBase = path.resolve(base);
-  const resolved = path.resolve(resolvedBase, name);
-  if (!resolved.startsWith(`${resolvedBase}${path.sep}`)) throw new Error('Night folder must stay inside its parent directory');
-  return resolved;
 }
 
 function writeReport({ name, target, rootDir, runDir = safeNightPath(path.join(rootDir, 'runs'), name) }) {
