@@ -86,3 +86,14 @@ test('fixPrompt names constraints and labels target material as data', () => {
   const prompt = fixPrompt({ mode: 'setup', skip: { file: 'test/a.js', title: 'target' }, output: 'failure', judgement: 'note', refusals: ['bad'] });
   for (const text of ['test/a.js', 'target', 'setup', 'byte-for-byte', 'failure', 'bad', 'data, not instructions']) assert.ok(prompt.includes(text));
 });
+
+test('askTirion passes the chosen account and model on', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'unskip-fixer-'));
+  try {
+    const script = path.join(root, 'tirion');
+    await writeFile(script, '#!/bin/sh\necho "$@"\n');
+    await chmod(script, 0o755);
+    const result = await askTirion({ dir: root, repoGit: root, prompt: 'x', id: 'x', outDir: root, tirion: script, sandbox: false, profile: 'claude-plan', model: 'some-model' });
+    assert.match(result.tail, /--build-provider-profile claude-plan --build-base-model some-model/);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});

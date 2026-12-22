@@ -41,15 +41,17 @@ export async function sandboxArgs({ dir, repoGit, outDir, tirion, args, home = o
     })) bwrapArgs.push('--ro-bind', resolver, resolver);
   } catch {}
   for (const target of await projectEnvFiles(dir)) if (await exists(target)) bwrapArgs.push('--ro-bind', '/dev/null', target);
-  for (const state of [path.join(home, '.tirion'), path.join(home, '.local/share/Tirion')]) if (await exists(state)) bwrapArgs.push('--bind', state, state);
+  for (const state of [path.join(home, '.tirion'), path.join(home, '.local/share/Tirion'), path.join(home, '.claude'), path.join(home, '.claude.json')]) if (await exists(state)) bwrapArgs.push('--bind', state, state);
   bwrapArgs.push('--bind', dir, dir, '--bind', repoGit, repoGit, '--bind', outDir, outDir, '--chdir', dir, '--', tirion, ...args);
   return bwrapArgs;
 }
 
-export async function askTirion({ dir, repoGit, prompt, id, outDir, tirion = 'tirion', timeoutMs = 1_200_000, maxRequests = 40, sandbox = true, access = 'workspace', permissionMode = 'allow-and-record', signal, onStart = () => {} }) {
+export async function askTirion({ dir, repoGit, prompt, id, outDir, tirion = 'tirion', timeoutMs = 1_200_000, maxRequests = 40, sandbox = true, access = 'workspace', permissionMode = 'allow-and-record', signal, profile, model, onStart = () => {} }) {
   await mkdir(outDir, { recursive: true });
   const resultFile = path.join(outDir, `${id}.json`);
   const args = ['--prompt', prompt, '--cd', dir, '--timeout', String(Math.ceil(timeoutMs / 1000)), '--access', access, '--prompt-permission-mode', permissionMode, '--shell-sandbox', 'external', '--max-model-requests', String(maxRequests), '--in-process', '--no-memory-auto-save', '--format', 'result-json', '--result-file', resultFile];
+  if (profile) args.push('--build-provider-profile', profile);
+  if (model) args.push('--build-base-model', model);
   let command = tirion;
   if (sandbox) {
     command = 'bwrap';

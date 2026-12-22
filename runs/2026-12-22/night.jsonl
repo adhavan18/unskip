@@ -1,0 +1,104 @@
+{"type":"night-start","project":"alasql","at":"2026-12-22T10:13:47.592Z"}
+{"type":"process-start","pid":265894,"resumed":false,"done":0,"orphans":0,"at":"2026-12-22T10:13:47.598Z"}
+{"type":"project","commit":"1407a8b18a974ef06cc5cc86c915ca5221a990b9","rebuilt":true,"passing":3329,"failing":17,"at":"2026-12-22T10:14:04.412Z"}
+{"type":"scouted","total":200,"wanted":200,"at":"2026-12-22T10:14:06.360Z"}
+{"type":"planned","total":200,"counts":{"passes":45,"fails":90,"hollow":41,"whole-block":4,"unreachable":13,"not-run":6,"breaks-neighbour":1},"at":"2026-12-22T10:14:15.651Z"}
+{"type":"step","id":"6c7ae4e7e8fd","step":"input","at":"2026-12-22T10:14:16.452Z"}
+{"type":"step","id":"be719fb8e136","step":"input","at":"2026-12-22T10:14:16.456Z"}
+{"type":"step","id":"03163660d583","step":"input","at":"2026-12-22T10:14:16.458Z"}
+{"type":"ran","id":"6c7ae4e7e8fd","file":"test/test269.js","line":54,"title":"4. ROW","verdict":"passes","assertions":1,"runs":3,"at":"2026-12-22T10:14:17.107Z"}
+{"type":"step","id":"6c7ae4e7e8fd","step":"run","at":"2026-12-22T10:14:17.127Z"}
+{"type":"ran","id":"be719fb8e136","file":"test/test269.js","line":85,"title":"6a. MATRIX","verdict":"passes","assertions":1,"runs":3,"at":"2026-12-22T10:14:17.192Z"}
+{"type":"step","id":"be719fb8e136","step":"run","at":"2026-12-22T10:14:17.220Z"}
+{"type":"ran","id":"03163660d583","file":"test/test270.js","line":33,"title":"2. Empty test on param throws error","verdict":"passes","assertions":1,"runs":3,"at":"2026-12-22T10:14:17.242Z"}
+{"type":"step","id":"03163660d583","step":"run","at":"2026-12-22T10:14:17.276Z"}
+{"type":"history","id":"6c7ae4e7e8fd","shape":"always-passed","sentence":"Passed in every old release we tried, back to 4.0.6 (June 2023).","since":{"version":"4.0.6","date":"2023-06-18T06:06:33.969Z"},"at":"2026-12-22T10:14:25.040Z"}
+{"type":"step","id":"6c7ae4e7e8fd","step":"history","at":"2026-12-22T10:14:25.075Z"}
+{"type":"fix-started","id":"6c7ae4e7e8fd","mode":"revive","attempt":1,"by":"code","at":"2026-12-22T10:14:25.228Z"}
+{"type":"step","id":"6c7ae4e7e8fd","step":"make_1","at":"2026-12-22T10:14:25.278Z"}
+{"type":"history","id":"03163660d583","shape":"always-passed","sentence":"Passed in every old release we tried, back to 0.3.0 (July 2016).","since":{"version":"0.3.0","date":"2016-07-24T22:10:47.506Z"},"at":"2026-12-22T10:14:34.596Z"}
+{"type":"history","id":"be719fb8e136","shape":"started-passing","sentence":"Failed in 0.3.0 (July 2016), then passed in every old release we tried from 0.4.6 (June 2018).","since":{"version":"0.4.6","date":"2018-06-14T22:00:29.822Z"},"at":"2026-12-22T10:14:34.607Z"}
+{"type":"step","id":"03163660d583","step":"history","at":"2026-12-22T10:14:34.630Z"}
+{"type":"step","id":"be719fb8e136","step":"history","at":"2026-12-22T10:14:34.675Z"}
+{"type":"fix-started","id":"03163660d583","mode":"revive","attempt":1,"by":"code","at":"2026-12-22T10:14:34.885Z"}
+{"type":"fix-started","id":"be719fb8e136","mode":"revive","attempt":1,"by":"code","at":"2026-12-22T10:14:34.967Z"}
+{"type":"step","id":"03163660d583","step":"make_1","at":"2026-12-22T10:14:35.004Z"}
+{"type":"step","id":"be719fb8e136","step":"make_1","at":"2026-12-22T10:14:35.107Z"}
+{"type":"refused","id":"6c7ae4e7e8fd","by":"referee","reasons":["Regressions: test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > A) The LIMIT of the first part limits only that part (#2711) #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > B) The ORDER BY of the statement sorts the rows of all parts (#3134) #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > C) A set operation in parentheses keeps all its rows as the first part (#3135, #3136) #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > D) A part in parentheses in the middle of a chain #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > E) The rows of the issues #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > F) TOP and OFFSET of the first part #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > H) Subqueries in a part and in the ORDER BY of the statement #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > I) What stays as it was #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > K) A part in parentheses reads the outer row #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > O) An IN over a subquery in FROM that reads no outer row runs it once #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operati"],"at":"2026-12-22T10:15:02.775Z"}
+{"type":"step","id":"6c7ae4e7e8fd","step":"check_1","at":"2026-12-22T10:15:02.834Z"}
+{"type":"finished","id":"6c7ae4e7e8fd","verdict":"unproven","reason":"Regressions: test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > A) The LIMIT of the first part limits only that part (#2711) #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > B) The ORDER BY of the statement sorts the rows of all parts (#3134) #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > C) A set operation in parentheses keeps all its rows as the first part (#3135, #3136) #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > D) A part in parentheses in the middle of a chain #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > E) The rows of the issues #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > F) TOP and OFFSET of the first part #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > H) Subqueries in a part and in the ORDER BY of the statement #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > I) What stays as it was #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > K) A part in parentheses reads the outer row #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > O) An IN over a subquery in FROM that reads no outer row runs it once #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operati","at":"2026-12-22T10:15:02.860Z"}
+{"type":"step","id":"6c7ae4e7e8fd","step":"finish","at":"2026-12-22T10:15:02.874Z"}
+{"type":"step","id":"b8bf714f9790","step":"input","at":"2026-12-22T10:15:02.908Z"}
+{"type":"ran","id":"b8bf714f9790","file":"test/test270.js","line":46,"title":"4. Empty test on table with columns","verdict":"passes","assertions":1,"runs":3,"at":"2026-12-22T10:15:04.035Z"}
+{"type":"step","id":"b8bf714f9790","step":"run","at":"2026-12-22T10:15:04.062Z"}
+{"type":"refused","id":"be719fb8e136","by":"referee","reasons":["Regressions: test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > A) The LIMIT of the first part limits only that part (#2711) #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > B) The ORDER BY of the statement sorts the rows of all parts (#3134) #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > C) A set operation in parentheses keeps all its rows as the first part (#3135, #3136) #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > D) A part in parentheses in the middle of a chain #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > E) The rows of the issues #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > F) TOP and OFFSET of the first part #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > H) Subqueries in a part and in the ORDER BY of the statement #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > I) What stays as it was #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > K) A part in parentheses reads the outer row #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > O) An IN over a subquery in FROM that reads no outer row runs it once #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operati"],"at":"2026-12-22T10:15:10.694Z"}
+{"type":"step","id":"be719fb8e136","step":"check_1","at":"2026-12-22T10:15:10.756Z"}
+{"type":"finished","id":"be719fb8e136","verdict":"unproven","reason":"Regressions: test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > A) The LIMIT of the first part limits only that part (#2711) #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > B) The ORDER BY of the statement sorts the rows of all parts (#3134) #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > C) A set operation in parentheses keeps all its rows as the first part (#3135, #3136) #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > D) A part in parentheses in the middle of a chain #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > E) The rows of the issues #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > F) TOP and OFFSET of the first part #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > H) Subqueries in a part and in the ORDER BY of the statement #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > I) What stays as it was #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > K) A part in parentheses reads the outer row #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operation > O) An IN over a subquery in FROM that reads no outer row runs it once #1, test/test2712.js > Test 2712 - ORDER BY and LIMIT of each part of a set operati","at":"2026-12-22T10:15:10.782Z"}
+{"type":"step","id":"be719fb8e136","step":"finish","at":"2026-12-22T10:15:10.800Z"}
+{"type":"step","id":"02ef354fe11d","step":"input","at":"2026-12-22T10:15:10.830Z"}
+{"type":"ran","id":"02ef354fe11d","file":"test/test270.js","line":60,"title":"6. Test on empty table without column definitions","verdict":"passes","assertions":1,"runs":3,"at":"2026-12-22T10:15:11.415Z"}
+{"type":"step","id":"02ef354fe11d","step":"run","at":"2026-12-22T10:15:11.438Z"}
+{"type":"history","id":"b8bf714f9790","shape":"always-passed","sentence":"Passed in every old release we tried, back to 0.3.0 (July 2016).","since":{"version":"0.3.0","date":"2016-07-24T22:10:47.506Z"},"at":"2026-12-22T10:15:12.568Z"}
+{"type":"step","id":"b8bf714f9790","step":"history","at":"2026-12-22T10:15:12.580Z"}
+{"type":"fix-started","id":"b8bf714f9790","mode":"revive","attempt":1,"by":"code","at":"2026-12-22T10:15:12.657Z"}
+{"type":"step","id":"b8bf714f9790","step":"make_1","at":"2026-12-22T10:15:12.683Z"}
+{"type":"history","id":"02ef354fe11d","shape":"always-passed","sentence":"Passed in every old release we tried, back to 0.3.0 (July 2016).","since":{"version":"0.3.0","date":"2016-07-24T22:10:47.506Z"},"at":"2026-12-22T10:15:16.115Z"}
+{"type":"step","id":"02ef354fe11d","step":"history","at":"2026-12-22T10:15:16.124Z"}
+{"type":"fix-started","id":"02ef354fe11d","mode":"revive","attempt":1,"by":"code","at":"2026-12-22T10:15:16.186Z"}
+{"type":"step","id":"02ef354fe11d","step":"make_1","at":"2026-12-22T10:15:16.206Z"}
+{"type":"bug-check","id":"03163660d583","tried":9,"caught":1,"onlyThisTest":0,"suiteSize":3331,"scope":"path","reach":1,"example":null,"at":"2026-12-22T10:17:10.809Z"}
+{"type":"step","id":"03163660d583","step":"check_1","at":"2026-12-22T10:17:10.834Z"}
+{"type":"step","id":"03163660d583","step":"dossier_1","at":"2026-12-22T10:17:10.914Z"}
+{"type":"step","id":"03163660d583","step":"review_1","at":"2026-12-22T10:17:32.856Z"}
+{"type":"reviewed","id":"03163660d583","ok":true,"reasons":[],"modelCalls":1,"at":"2026-12-22T10:17:32.890Z"}
+{"type":"step","id":"03163660d583","step":"accept_1","at":"2026-12-22T10:17:32.974Z"}
+{"type":"bug-check","id":"b8bf714f9790","tried":10,"caught":1,"onlyThisTest":0,"suiteSize":3331,"scope":"path","reach":0,"example":null,"at":"2026-12-22T10:17:38.486Z"}
+{"type":"step","id":"b8bf714f9790","step":"check_1","at":"2026-12-22T10:17:38.500Z"}
+{"type":"step","id":"b8bf714f9790","step":"dossier_1","at":"2026-12-22T10:17:38.650Z"}
+{"type":"pull-request","id":"03163660d583","number":17,"url":"https://github.com/adhavan18/alasql/pull/17","at":"2026-12-22T10:17:42.275Z"}
+{"type":"bug-check","id":"02ef354fe11d","tried":12,"caught":1,"onlyThisTest":0,"suiteSize":3331,"scope":"path","reach":0,"example":null,"at":"2026-12-22T10:17:54.211Z"}
+{"type":"step","id":"02ef354fe11d","step":"check_1","at":"2026-12-22T10:17:54.220Z"}
+{"type":"step","id":"02ef354fe11d","step":"dossier_1","at":"2026-12-22T10:17:54.368Z"}
+{"type":"sonar","id":"03163660d583","number":17,"sha":"7a7dd2e6aeee7343c0472ac1b07e7e8a79378b17","scanned":"d2696f28e83410eb6c089fb89ed46d27f29fa0c4","gate":"OK","issues":[],"at":"2026-12-22T10:18:49.724Z"}
+{"type":"merged","id":"03163660d583","number":17,"url":"https://github.com/adhavan18/alasql/pull/17","sha":"7a7dd2e6aeee7343c0472ac1b07e7e8a79378b17","mode":"revive","at":"2026-12-22T10:18:54.192Z"}
+{"type":"project","commit":"7479965ab6a28cbaea2faaaed71de4027cd8d4a8","rebuilt":false,"passing":3329,"failing":17,"at":"2026-12-22T10:18:59.491Z"}
+{"type":"step","id":"03163660d583","step":"merge","at":"2026-12-22T10:18:59.508Z"}
+{"type":"finished","id":"03163660d583","verdict":"merged","reason":"","at":"2026-12-22T10:18:59.541Z"}
+{"type":"step","id":"03163660d583","step":"finish","at":"2026-12-22T10:18:59.549Z"}
+{"type":"step","id":"b3c0dfdac19e","step":"input","at":"2026-12-22T10:18:59.617Z"}
+{"type":"ran","id":"b3c0dfdac19e","file":"test/test270.js","line":75,"title":"8. Test on empty table without column definitions","verdict":"passes","assertions":1,"runs":3,"at":"2026-12-22T10:19:00.099Z"}
+{"type":"step","id":"b3c0dfdac19e","step":"run","at":"2026-12-22T10:19:00.107Z"}
+{"type":"history","id":"b3c0dfdac19e","shape":"always-passed","sentence":"Passed in every old release we tried, back to 0.3.0 (July 2016).","since":{"version":"0.3.0","date":"2016-07-24T22:10:47.506Z"},"at":"2026-12-22T10:19:03.277Z"}
+{"type":"step","id":"b3c0dfdac19e","step":"history","at":"2026-12-22T10:19:03.287Z"}
+{"type":"fix-started","id":"b3c0dfdac19e","mode":"revive","attempt":1,"by":"code","at":"2026-12-22T10:19:03.361Z"}
+{"type":"step","id":"b3c0dfdac19e","step":"make_1","at":"2026-12-22T10:19:03.384Z"}
+{"type":"bug-check","id":"b3c0dfdac19e","tried":16,"caught":0,"onlyThisTest":0,"suiteSize":3332,"scope":"path","reach":1,"example":null,"at":"2026-12-22T10:19:17.134Z"}
+{"type":"refused","id":"b3c0dfdac19e","by":"referee","reasons":["It noticed none of the 16 bugs we planted."],"at":"2026-12-22T10:19:17.137Z"}
+{"type":"step","id":"b3c0dfdac19e","step":"check_1","at":"2026-12-22T10:19:17.144Z"}
+{"type":"finished","id":"b3c0dfdac19e","verdict":"unproven","reason":"It noticed none of the 16 bugs we planted.","at":"2026-12-22T10:19:17.155Z"}
+{"type":"step","id":"b3c0dfdac19e","step":"finish","at":"2026-12-22T10:19:17.164Z"}
+{"type":"step","id":"60244c5b492b","step":"input","at":"2026-12-22T10:19:17.189Z"}
+{"type":"ran","id":"60244c5b492b","file":"test/test270.js","line":82,"title":"9. Test on empty table without column definitions","verdict":"passes","assertions":1,"runs":3,"at":"2026-12-22T10:19:17.769Z"}
+{"type":"step","id":"60244c5b492b","step":"run","at":"2026-12-22T10:19:17.776Z"}
+{"type":"history","id":"60244c5b492b","shape":"always-passed","sentence":"Passed in every old release we tried, back to 0.3.0 (July 2016).","since":{"version":"0.3.0","date":"2016-07-24T22:10:47.506Z"},"at":"2026-12-22T10:19:22.199Z"}
+{"type":"step","id":"60244c5b492b","step":"history","at":"2026-12-22T10:19:22.208Z"}
+{"type":"fix-started","id":"60244c5b492b","mode":"revive","attempt":1,"by":"code","at":"2026-12-22T10:19:22.284Z"}
+{"type":"step","id":"60244c5b492b","step":"make_1","at":"2026-12-22T10:19:22.312Z"}
+{"type":"bug-check","id":"60244c5b492b","tried":8,"caught":2,"onlyThisTest":0,"suiteSize":3332,"scope":"file","reach":1,"example":null,"at":"2026-12-22T10:19:49.073Z"}
+{"type":"step","id":"60244c5b492b","step":"check_1","at":"2026-12-22T10:19:49.089Z"}
+{"type":"step","id":"60244c5b492b","step":"dossier_1","at":"2026-12-22T10:19:49.182Z"}
+{"type":"error","id":"b8bf714f9790","step":"workflow","message":"review_1: Tirion did not finish: failed t: your allowance with the provider is used up until it resets in 29d 19h: continue it in the session with `tirion --resume sess_e94091b41f3039a3` once it does, or now on another provider's model with `tirion --resume sess_e94091b41f3039a3 --build-provider-profile <profile> --build-base-model <id>`\n","at":"2026-12-22T10:20:16.985Z"}
+{"type":"finished","id":"b8bf714f9790","verdict":"unproven","reason":"Something broke in our own work. It is tried again next night.","at":"2026-12-22T10:20:16.990Z"}
+{"type":"step","id":"5db97a10f4f2","step":"input","at":"2026-12-22T10:20:17.016Z"}
+{"type":"ran","id":"5db97a10f4f2","file":"test/test270.js","line":89,"title":"9a. Test on table without column definitions","verdict":"passes","assertions":1,"runs":3,"at":"2026-12-22T10:20:17.401Z"}
+{"type":"step","id":"5db97a10f4f2","step":"run","at":"2026-12-22T10:20:17.410Z"}
+{"type":"history","id":"5db97a10f4f2","shape":"always-passed","sentence":"Passed in every old release we tried, back to 0.3.0 (July 2016).","since":{"version":"0.3.0","date":"2016-07-24T22:10:47.506Z"},"at":"2026-12-22T10:20:20.891Z"}
+{"type":"step","id":"5db97a10f4f2","step":"history","at":"2026-12-22T10:20:20.905Z"}
+{"type":"fix-started","id":"5db97a10f4f2","mode":"revive","attempt":1,"by":"code","at":"2026-12-22T10:20:21.029Z"}
+{"type":"step","id":"5db97a10f4f2","step":"make_1","at":"2026-12-22T10:20:21.086Z"}
+{"type":"error","id":"02ef354fe11d","step":"workflow","message":"review_1: Tirion did not finish: failed t: your allowance with the provider is used up until it resets in 29d 19h: continue it in the session with `tirion --resume sess_452af0efb404fc3e` once it does, or now on another provider's model with `tirion --resume sess_452af0efb404fc3e --build-provider-profile <profile> --build-base-model <id>`\n","at":"2026-12-22T10:20:32.633Z"}
+{"type":"finished","id":"02ef354fe11d","verdict":"unproven","reason":"Something broke in our own work. It is tried again next night.","at":"2026-12-22T10:20:32.639Z"}
+{"type":"step","id":"da719334e5e4","step":"input","at":"2026-12-22T10:20:32.658Z"}
+{"type":"ran","id":"da719334e5e4","file":"test/test270.js","line":110,"title":"9c1. Test on table without column definitions","verdict":"passes","assertions":1,"runs":3,"at":"2026-12-22T10:20:33.400Z"}
+{"type":"step","id":"da719334e5e4","step":"run","at":"2026-12-22T10:20:33.414Z"}
+{"type":"process-stop","reason":"asked to stop","at":"2026-12-22T10:20:36.397Z"}
