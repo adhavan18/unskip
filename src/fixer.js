@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { readFile, mkdir, lstat, readdir } from 'node:fs/promises';
+import { readFile, mkdir, lstat, readdir, realpath as fsRealpath } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -29,21 +29,31 @@ async function projectEnvFiles(root) {
 
 async function exists(target) { try { await lstat(target); return true; } catch { return false; } }
 
+export async function sandboxArgs({ dir, repoGit, outDir, tirion, args, home = os.homedir(), realpath = fsRealpath }) {
+  const hidden = ['/mnt', path.join(home, '.ssh'), path.join(home, '.config'), path.join(home, '.omega'), path.join(home, '.aws')];
+  const bwrapArgs = ['--die-with-parent', '--new-session', '--unshare-pid', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp'];
+  for (const target of hidden) if (await exists(target)) bwrapArgs.push('--tmpfs', target);
+  try {
+    const resolver = await realpath('/etc/resolv.conf');
+    if (hidden.some((target) => {
+      const relative = path.relative(target, resolver);
+      return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+    })) bwrapArgs.push('--ro-bind', resolver, resolver);
+  } catch {}
+  for (const target of await projectEnvFiles(dir)) if (await exists(target)) bwrapArgs.push('--ro-bind', '/dev/null', target);
+  for (const state of [path.join(home, '.tirion'), path.join(home, '.local/share/Tirion')]) if (await exists(state)) bwrapArgs.push('--bind', state, state);
+  bwrapArgs.push('--bind', dir, dir, '--bind', repoGit, repoGit, '--bind', outDir, outDir, '--chdir', dir, '--', tirion, ...args);
+  return bwrapArgs;
+}
+
 export async function askTirion({ dir, repoGit, prompt, id, outDir, tirion = 'tirion', timeoutMs = 1_200_000, maxRequests = 40, sandbox = true, access = 'workspace', permissionMode = 'allow-and-record', signal, onStart = () => {} }) {
   await mkdir(outDir, { recursive: true });
   const resultFile = path.join(outDir, `${id}.json`);
   const args = ['--prompt', prompt, '--cd', dir, '--timeout', String(Math.ceil(timeoutMs / 1000)), '--access', access, '--prompt-permission-mode', permissionMode, '--shell-sandbox', 'external', '--max-model-requests', String(maxRequests), '--in-process', '--no-memory-auto-save', '--format', 'result-json', '--result-file', resultFile];
   let command = tirion;
   if (sandbox) {
-    const home = os.homedir();
-    const bwrapArgs = ['--die-with-parent', '--new-session', '--unshare-pid', '--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', '/tmp'];
-    const hidden = ['/mnt', path.join(home, '.ssh'), path.join(home, '.config'), path.join(home, '.omega'), path.join(home, '.aws')];
-    for (const target of hidden) if (await exists(target)) bwrapArgs.push('--tmpfs', target);
-    for (const target of await projectEnvFiles(dir)) if (await exists(target)) bwrapArgs.push('--ro-bind', '/dev/null', target);
-    for (const state of [path.join(home, '.tirion'), path.join(home, '.local/share/Tirion')]) if (await exists(state)) bwrapArgs.push('--bind', state, state);
-    bwrapArgs.push('--bind', dir, dir, '--bind', repoGit, repoGit, '--bind', outDir, outDir, '--chdir', dir, '--', tirion, ...args);
     command = 'bwrap';
-    args.splice(0, args.length, ...bwrapArgs);
+    args.splice(0, args.length, ...await sandboxArgs({ dir, repoGit, outDir, tirion, args }));
   }
   const child = spawn(command, args, { cwd: dir, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? os.homedir(), LANG: process.env.LANG ?? 'C', TERM: process.env.TERM ?? 'dumb' } });
   onStart(child.pid);

@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile, chmod, readFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { askTirion, fixPrompt } from '../src/fixer.js';
+import { spawn } from 'node:child_process';
+import { askTirion, fixPrompt, sandboxArgs } from '../src/fixer.js';
 
 async function fake(dir, body) {
   const script = path.join(dir, 'tirion-fake');
@@ -44,6 +45,40 @@ test('askTirion handles a child that cannot start', async () => {
     const dir = path.join(root, 'work'); const outDir = path.join(root, 'out'); await mkdir(dir); await mkdir(outDir);
     const result = await askTirion({ dir, repoGit: root, prompt: '', id: 'no-start', outDir, tirion: path.join(root, 'missing'), sandbox: false });
     assert.equal(result.status, 'no-result');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('sandboxArgs exposes only the resolved resolver file from a hidden folder', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'unskip-bwrap-'));
+  try {
+    const args = await sandboxArgs({ dir: root, repoGit: root, outDir: root, tirion: '/bin/true', args: [], home: root, realpath: async (target) => {
+      assert.equal(target, '/etc/resolv.conf');
+      return '/mnt/wsl/resolv.conf';
+    } });
+    const tmpfsIndex = args.indexOf('/mnt');
+    const bindIndex = args.indexOf('/mnt/wsl/resolv.conf');
+    assert.ok(tmpfsIndex > -1);
+    assert.deepEqual(args.slice(bindIndex - 1, bindIndex + 2), ['--ro-bind', '/mnt/wsl/resolv.conf', '/mnt/wsl/resolv.conf']);
+    assert.ok(bindIndex > tmpfsIndex);
+    assert.equal(args.filter((value) => value === '/mnt/wsl/resolv.conf').length, 2);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('bwrap can read the resolver without exposing /mnt/c', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'unskip-bwrap-'));
+  try {
+    const args = await sandboxArgs({ dir: root, repoGit: root, outDir: root, tirion: '/bin/sh', args: ['-c', 'cat /etc/resolv.conf && test ! -e /mnt/c && echo hidden'] });
+    const output = await new Promise((resolve, reject) => {
+      const child = spawn('bwrap', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.setEncoding('utf8').on('data', (chunk) => { stdout += chunk; });
+      child.stderr.setEncoding('utf8').on('data', (chunk) => { stderr += chunk; });
+      child.once('error', reject);
+      child.once('close', (code) => code === 0 ? resolve(stdout) : reject(new Error(`bwrap exited ${code}: ${stderr}`)));
+    });
+    assert.match(output, /nameserver/);
+    assert.match(output, /hidden/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

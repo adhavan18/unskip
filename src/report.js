@@ -1,10 +1,11 @@
 const missing = 'not recorded';
-const verdicts = ['hollow', 'unreachable', 'fails', 'flaky', 'whole-block', 'breaks-neighbour', 'unproven', 'unfinished', 'wrong-test'];
+const verdicts = ['hollow', 'unreachable', 'fails', 'flaky', 'whole-block', 'breaks-neighbour', 'unproven', 'unfinished', 'wrong-test', 'contested'];
 const passGates = new Set(['OK', 'GREEN', 'PASSED', 'PASS']);
 const rows = {
   hollow: 'Passes, but checks nothing.', unreachable: 'Can never run.', fails: 'Does not pass.', flaky: 'Results vary between runs.',
   'whole-block': 'The whole block needs restoring.', 'breaks-neighbour': 'Breaks a neighbouring test.',
   unproven: 'There is not enough proof yet.', unfinished: 'The feature is unfinished.', 'wrong-test': 'The test expectation may be wrong.',
+  contested: 'The judge read it in two ways',
 };
 const pick = (events, type) => events.filter((event) => event.type === type);
 const lastFor = (events, type, id) => events.filter((event) => event.type === type && event.id === id).at(-1);
@@ -53,21 +54,19 @@ export function facts({ events = [], target = {}, timeZone = 'UTC' } = {}) {
       revived: ['revive', 'setup'].includes(merge.mode), realFix: merge.mode === 'fix' };
   });
   const decisions = [];
+  const latestJudged = judged.filter((item, index) => !judged.slice(index + 1).some((later) => later.id === item.id));
+  for (const item of latestJudged) if (['contested', 'wrong-test', 'unfinished'].includes(item.verdict)) {
+    const run = ran.filter((entry) => entry.id === item.id).at(-1);
+    const question = item.question ?? (item.verdict === 'contested' ? 'Which reading is right?'
+      : item.verdict === 'wrong-test' ? 'Is this expectation correct?' : 'Should this feature be built?');
+    decisions.push({ kind: item.verdict, event: item, run, question });
+  }
   const latestPrs = prs.filter((item, index) =>
     !prs.slice(index + 1).some((later) => later.id === item.id));
   for (const pr of latestPrs) {
     if (merged.some((item) => item.id === pr.id)) continue;
     const run = ran.filter((item) => item.id === pr.id).at(-1);
     decisions.push({ kind: 'pull-request', event: pr, run, question: `Review pull request ${pr.number ?? missing}.` });
-  }
-  const latestJudged = judged.filter((item, index) => !judged.slice(index + 1).some((later) => later.id === item.id));
-  for (const item of latestJudged) if (
-    ['wrong-test', 'unfinished'].includes(item.verdict) &&
-    !decisions.some((decision) => decision.event.id === item.id)
-  ) {
-    const run = ran.filter((entry) => entry.id === item.id).at(-1);
-    const question = item.question ?? (item.verdict === 'wrong-test' ? 'Is this expectation correct?' : 'Should this feature be built?');
-    decisions.push({ kind: item.verdict, event: item, run, question });
   }
   const left = verdicts.map((verdict) => ({
     verdict,
@@ -88,8 +87,8 @@ export function facts({ events = [], target = {}, timeZone = 'UTC' } = {}) {
     }
   }
   const first = tests.find((item) => item.example && item.check?.onlyThisTest > 0);
-  const modelCallEvents = log.filter((item) => typeof item.modelCalls === 'number');
-  const finishedVerdicts = latestFinishes.map((item) => item.verdict).filter(Boolean);
+  const modelCallEvents = log.filter((item) => ['judged', 'reviewed'].includes(item.type) && typeof item.modelCalls === 'number');
+  const finishedVerdicts = latestFinishes.map((item) => item.verdict).filter((verdict) => verdict && verdict !== 'gone');
   const verdictCounts = [...new Set(finishedVerdicts)].map((verdict) => ({
     verdict,
     count: finishedVerdicts.filter((item) => item === verdict).length,
@@ -100,6 +99,11 @@ export function facts({ events = [], target = {}, timeZone = 'UTC' } = {}) {
   const enrichedTests = tests.map((item) => ({ ...item, history: historyFor(item.id) }));
   const suiteCheck = tests.map((item) => item.check).find((item) => typeof item?.suiteSize === 'number');
   const fixCount = tests.filter((item) => item.realFix).length;
+  const alone = tests.filter((item) => item.check?.reach > 0).length;
+  const watchStart = pick(log, 'watching')[0];
+  const watchEnd = pick(log, 'looked').at(-1);
+  const lookCount = pick(log, 'looked').length;
+  const tirionChanges = pick(log, 'fix-started').filter((item) => item.by === 'tirion').length;
   const uniqueCatchCount = tests.filter((item) => item.check?.onlyThisTest > 0).length;
   const sonarOutcomes = sonarFailures.map(({ event }) => {
     const laterMerge = merged.find((item) =>
@@ -114,9 +118,10 @@ export function facts({ events = [], target = {}, timeZone = 'UTC' } = {}) {
     revived: tests.filter((item) => item.revived), fixes: tests.filter((item) => item.realFix), decisions,
     left, allSonarPassed, refusals: [...refusalGroups].map(([reason, count]) => ({ reason, count })), sonarFailures,
     errors: pick(log, 'error'), firstExample: first?.example,
-    otherTests: suiteCheck?.suiteSize,
+    otherTests: suiteCheck?.suiteSize, alone,
     commit: start?.commit ?? missing, modelAnswers: modelCallEvents.length
       ? modelCallEvents.reduce((sum, item) => sum + item.modelCalls, 0) : missing,
+    tirionChanges, watch: watchStart && watchEnd ? { from: time(eventTime(watchStart), timeZone), to: time(eventTime(watchEnd), timeZone), looks: lookCount } : undefined,
     commonVerdict, sonarOutcomes, fixCount, uniqueCatchCount, events: log,
     counts: Object.fromEntries(verdicts.map((verdict) => [
       verdict, latestFinishes.filter((item) => item.verdict === verdict).length,

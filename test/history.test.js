@@ -1,13 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { history, sentence } from '../src/history.js';
-import { findSkips } from '../src/scout.js';
+import { findSkips, findTests } from '../src/scout.js';
 import { createHash } from 'node:crypto';
 import { run } from '../src/exec.js';
 import { prepareReleases } from '../src/releases.js';
+import { runNamed } from '../src/runner.js';
+
+const bun = process.env.UNSKIP_TEST_BUN;
+if (!bun) throw new Error('UNSKIP_TEST_BUN must name the Bun binary to run history tests');
+try { await access(bun); } catch { throw new Error(`UNSKIP_TEST_BUN does not point to an executable Bun binary: ${bun}`); }
 
 const versions = Array.from({ length: 8 }, (_, i) => ({ version: `1.${i}.0`, date: `201${i}-03-01`, dir: null }));
 async function fixture() {
@@ -76,6 +81,39 @@ test('history enables the selected test in its work copy and reads an extracted 
     } });
     assert.equal(result.shape, 'always-passed');
     assert.equal(await readFile(path.join(root, 'test/case.js'), 'utf8'), source);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('history uses the real named runner in its work directory for passing and failing releases', async () => {
+  const root = await mkdtemp(path.join(path.resolve(new URL('..', import.meta.url).pathname, 'work'), 'unskip-history-real-'));
+  await mkdir(path.join(root, 'test'));
+  await writeFile(path.join(root, 'package.json'), '{}');
+  await mkdir(path.join(root, 'node_modules'));
+  const workDir = path.join(root, 'history-work');
+  const source = "import { test, expect } from 'bun:test';\nimport { value } from '../dist/built.js';\ntest('target', () => expect(value).toBe(1));\n";
+  await writeFile(path.join(root, 'test', 'case.test.js'), source);
+  const skip = { ...findTests(source, 'test/case.test.js')[0], id: undefined };
+  const releases = [];
+  for (const [version, value] of [['1.0.0', 1], ['1.1.0', 1], ['1.2.0', 2]]) {
+    const dir = path.join(root, version);
+    await mkdir(path.join(dir, 'dist'), { recursive: true });
+    await writeFile(path.join(dir, 'dist', 'built.js'), `export const value = ${value};\n`);
+    releases.push({ version, date: '2020-01-01', dir });
+  }
+  try {
+    const result = await history({ skip, root, target: { command: [bun, 'test'], env: {}, timeoutMs: 10000, releases: { files: ['dist/built.js'] } }, releases, workDir });
+    assert.deepEqual(result.outcomes.map(({ outcome }) => outcome), ['pass', 'pass', 'fail'], JSON.stringify(result.outcomes));
+    assert.equal(result.shape, 'stopped-passing');
+    assert.equal((await readFile(path.join(root, 'test/case.test.js'), 'utf8')), source);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('history preserves the reason for an unusable outcome', async () => {
+  const root = await fixture();
+  try {
+    const reason = 'x'.repeat(350);
+    const result = await history({ skip: { file: 'test/case.js' }, root, target: { releases: { files: [] } }, releases: [versions[0]], workDir: path.join(root, 'work'), runIn: async () => ({ outcome: 'unusable', why: reason }) });
+    assert.equal(result.outcomes[0].why, reason.slice(0, 300));
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

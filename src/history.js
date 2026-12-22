@@ -1,7 +1,6 @@
 import { cp, mkdir, readFile, rm, symlink, mkdtemp, writeFile } from 'node:fs/promises';
 import { enableOne } from './scout.js';
 import { compareVersion } from './releases.js';
-import os from 'node:os';
 import path from 'node:path';
 
 function dateLabel(date) {
@@ -13,15 +12,15 @@ function dateLabel(date) {
 function releaseValue(release) { return { version: release.version, date: release.date }; }
 
 function outcomeOf(result) {
-  const value = result?.outcome ?? result?.verdict ?? result?.runs?.[0]?.outcome;
+  const value = result?.outcome ?? result?.runs?.[0]?.outcome ?? result?.verdict;
   if (value === 'pass' || value === 'passes') return 'pass';
   if (value === 'fail' || value === 'fails') return 'fail';
   if (value === 'unusable' || value === 'broken-file' || value === 'unreachable' || value === 'not-run') return 'unusable';
   return 'unusable';
 }
 
-async function runRelease({ release, skip, root, target, runIn: invoke, times }) {
-  const work = await fsMkdtemp();
+async function runRelease({ release, skip, root, target, runIn: invoke, times, workDir }) {
+  const work = await fsMkdtemp(workDir);
   try {
     await cp(path.join(root, 'test'), path.join(work, 'test'), { recursive: true });
     await cp(path.join(root, 'package.json'), path.join(work, 'package.json'));
@@ -38,17 +37,21 @@ async function runRelease({ release, skip, root, target, runIn: invoke, times })
     }
     try {
       const result = await invoke({ root: work, skip, target, release, times, sandbox: true, enable: false });
-      return outcomeOf(result);
-    } catch { return 'unusable'; }
-  } catch { return 'unusable'; }
+      const outcome = outcomeOf(result);
+      if (outcome !== 'unusable') return { outcome };
+      const why = result?.why ?? result?.runs?.[0]?.message ?? result?.runs?.[0]?.why;
+      return { outcome, ...(why ? { why: String(why).slice(0, 300) } : {}) };
+    } catch (error) { return { outcome: 'unusable', why: String(error?.message ?? error).slice(0, 300) }; }
+  } catch (error) { return { outcome: 'unusable', why: String(error?.message ?? error).slice(0, 300) }; }
   finally { await rm(work, { recursive: true, force: true }); }
 }
 
-async function fsMkdtemp() {
-  return mkdtemp(path.join(os.tmpdir(), 'unskip-history-'));
+async function fsMkdtemp(workDir) {
+  await mkdir(workDir, { recursive: true });
+  return mkdtemp(path.join(workDir, 'release-'));
 }
 
-export async function history({ skip, root, target, releases, runIn, times = 1 }) {
+export async function history({ skip, root, target, releases, runIn, times = 1, workDir = path.resolve(new URL('..', import.meta.url).pathname, 'work', 'history') }) {
   const invoke = runIn ?? (async (options) => (await import('./runner.js')).runNamed(options));
   const sorted = [...releases].sort((a, b) => compareVersion(a.version, b.version));
   const outcomes = new Array(sorted.length);
@@ -57,7 +60,7 @@ export async function history({ skip, root, target, releases, runIn, times = 1 }
     while (next < sorted.length) {
       const index = next++;
       const release = sorted[index];
-      outcomes[index] = { ...releaseValue(release), outcome: await runRelease({ release, skip, root, target, runIn: invoke, times }) };
+      outcomes[index] = { ...releaseValue(release), ...await runRelease({ release, skip, root, target, runIn: invoke, times, workDir }) };
     }
   }));
   const usable = outcomes.filter((item) => item.outcome !== 'unusable');

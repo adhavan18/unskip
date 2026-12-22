@@ -45,6 +45,10 @@ async function exampleLocation(dir, target, line) {
 }
 
 export async function referee({ dir, skip, target, mode, base, baseline, deps = {} }) {
+  if (!baseline.trusted) {
+    const ran = baseline.passed.size + (baseline.failed?.size ?? 0) + (baseline.skipped?.size ?? 0);
+    if (ran && baseline.passed.size / ran < 0.9) throw new Error("The project's own tests do not pass; build it first.");
+  }
   const getChanges = deps.changes ?? changes;
   const check = deps.checkDiff ?? checkDiff;
   const buildRun = deps.run ?? run;
@@ -73,7 +77,8 @@ export async function referee({ dir, skip, target, mode, base, baseline, deps = 
     const secondLost = compare(baseline, after);
     const repeated = new Set(secondLost);
     lost = firstLost.filter((item) => repeated.has(item));
-    unsteady.push(...firstLost.filter((item) => !repeated.has(item)));
+    const firstSet = new Set(firstLost);
+    unsteady.push(...firstLost.filter((item) => !repeated.has(item)), ...secondLost.filter((item) => !firstSet.has(item)));
     if (lost.length) return { ok: false, reasons: [`Regressions: ${lost.join(', ')}`], bugCheck: null, unsteady };
   }
   const builtPath = path.resolve(dir, target.builtFile);
@@ -82,8 +87,15 @@ export async function referee({ dir, skip, target, mode, base, baseline, deps = 
   const original = await readBuilt(builtPath);
   let checked;
   try {
-    const coverageResult = await coverage({ root: dir, file: skip.file, before: maps.before.get(skip.file), target });
-    const candidates = mutate(original, target.builtFile, { lines: coverageResult.lines });
+    const testFolder = `${path.dirname(skip.file).replaceAll('\\\\', '/')}/`;
+    const suiteLines = changed.files.some((file) => !file.path.startsWith(testFolder)) ? undefined : baseline.lines;
+    let coverageResult = await coverage({ root: dir, file: skip.file, before: maps.before.get(skip.file), target, suiteLines });
+    let candidates = mutate(original, target.builtFile, { lines: coverageResult.lines });
+    if (!candidates.length && coverageResult.scope === 'suite') {
+      const { reach } = coverageResult;
+      coverageResult = { ...await coverage({ root: dir, file: skip.file, before: maps.before.get(skip.file), target }), reach };
+      candidates = mutate(original, target.builtFile, { lines: coverageResult.lines });
+    }
     let example = null;
     const testCatches = new Map();
     const checkedSuiteSize = after.passed.size;
@@ -115,16 +127,18 @@ export async function referee({ dir, skip, target, mode, base, baseline, deps = 
             if (!example && testCatches.has(mutant.id)) example = testCatches.get(mutant.id);
             return 'pass';
           }
+          if (firstLost.length / baseline.passed.size > 0.2) return 'fail';
           const repeated = compare(baseline, await suiteRun({ root: dir, target }));
           const repeatedSet = new Set(repeated);
+          const firstSet = new Set(firstLost);
           const confirmed = firstLost.filter((item) => repeatedSet.has(item));
-          unsteady.push(...firstLost.filter((item) => !repeatedSet.has(item)));
+          unsteady.push(...firstLost.filter((item) => !repeatedSet.has(item)), ...repeated.filter((item) => !firstSet.has(item)));
           return confirmed.length ? 'fail' : 'pass';
         } catch { return 'error'; }
         finally { await writeBuilt(builtPath, original); }
       },
     });
-    checked = { ...checked, suiteSize: checkedSuiteSize, example, onlyGenerated: coverageResult.onlyGenerated, unsteady };
+    checked = { ...checked, suiteSize: checkedSuiteSize, example, onlyGenerated: coverageResult.onlyGenerated, scope: coverageResult.scope, reach: coverageResult.reach, unsteady };
   } finally { await writeBuilt(builtPath, original); }
-  return { ok: checked.proven, reasons: checked.proven ? [] : ['Bug check did not prove that the named test catches a mutant.'], bugCheck: checked };
+  return { ok: checked.proven, reasons: checked.proven ? [] : [`It noticed none of the ${checked.tried} bugs we planted.`], bugCheck: checked, unsteady };
 }

@@ -21,10 +21,34 @@ function compareVersion(a, b) {
 
 function stable(version) { return !version.includes('-'); }
 
-function evenly(items, count) {
+function evenlyByDate(items, count, pkg) {
   if (items.length <= count) return items;
   if (count <= 1) return [items.at(-1)];
-  return Array.from({ length: count }, (_, i) => items[Math.round(i * (items.length - 1) / (count - 1))]);
+  const dates = items.map((version) => Date.parse(pkg.time[version]));
+  const first = dates[0]; const last = dates.at(-1);
+  const selected = [items[0]];
+  for (let i = 1; i < count - 1; i += 1) {
+    const target = first + (last - first) * i / (count - 1);
+    let best = i;
+    for (let j = i + 1; j < items.length - (count - i - 1); j += 1) {
+      if (Math.abs(dates[j] - target) < Math.abs(dates[best] - target)) best = j;
+    }
+    selected.push(items[best]);
+  }
+  selected.push(items.at(-1));
+  return selected;
+}
+
+function highestOnPublishDate(versions, pkg) {
+  let highest = null;
+  return versions
+    .filter((version) => Number.isFinite(Date.parse(pkg.time?.[version])))
+    .sort((a, b) => Date.parse(pkg.time[a]) - Date.parse(pkg.time[b]))
+    .filter((version) => {
+      if (highest !== null && compareVersion(version, highest) <= 0) return false;
+      highest = version;
+      return true;
+    });
 }
 
 async function get(fetcher, url) {
@@ -74,9 +98,9 @@ export async function prepareReleases({ target, cacheDir, count = 8, fetch = glo
   const response = await get(fetcher, `https://registry.npmjs.org/${encodeURIComponent(target.releases.npm)}`);
   const pkg = await response.json();
   await mkdir(cacheDir, { recursive: true });
-  const versions = Object.keys(pkg.versions).filter(stable).sort(compareVersion);
+  const versions = highestOnPublishDate(Object.keys(pkg.versions).filter(stable), pkg);
   if (!Number.isInteger(count) || count < 1) throw new RangeError('count must be a positive integer');
-  const selected = evenly(versions, count);
+  const selected = evenlyByDate(versions, count, pkg);
   const attempted = new Set();
   const usable = [];
   let neighbours = 0;

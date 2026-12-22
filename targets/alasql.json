@@ -10,7 +10,10 @@
   "builtFile": "dist/alasql.fs.js",
   "command": ["bun", "test", "--preload", "./test/bun-setup.js"],
   "suite": ["test/test[0-9]*.js", "test/test-*.js"],
-  "path": "~/lr-targets/ala/repo/.bun/node_modules/.bin",
+  "path": "work/alasql/.bun/node_modules/.bin",
+  "link": ["node_modules"],
+  "generated": ["src/alasqlparser.js"],
+  "releases": { "npm": "alasql", "files": ["dist/alasql.fs.js", "dist/alasql.js"] },
   "env": {},
   "timeoutMs": 120000,
   "protectedPaths": []

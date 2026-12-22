@@ -52,6 +52,23 @@ test('release preparation downloads only sampled releases plus at most three new
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test('release selection excludes late patches and samples evenly by publish date', async () => {
+  const { root, data } = await archive();
+  const versions = ['1.0.0', '2.0.0', '3.0.0', '4.0.0', '2.0.10'];
+  const pkg = metadata(data, versions);
+  pkg.time = {
+    '1.0.0': '2020-01-01T00:00:00Z',
+    '2.0.0': '2020-02-01T00:00:00Z',
+    '3.0.0': '2022-01-01T00:00:00Z',
+    '4.0.0': '2023-01-01T00:00:00Z',
+    '2.0.10': '2026-11-01T00:00:00Z',
+  };
+  try {
+    const releases = await prepareReleases({ target, cacheDir: path.join(root, 'cache'), count: 3, fetch: async (url) => url.includes('registry') ? response(pkg) : response(data) });
+    assert.deepEqual(releases.map(({ version }) => version), ['1.0.0', '3.0.0', '4.0.0']);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('release preparation treats an incorrect integrity digest as unusable', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'unskip-integrity-'));
   try {

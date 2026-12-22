@@ -44,7 +44,7 @@ async function generatedLines(root, target) {
   return lines;
 }
 
-export async function linesOnlyThisTestRuns({ root, file, before, target, sandbox = true }) {
+export async function linesOnlyThisTestRuns({ root, file, before, target, suiteLines, sandbox = true }) {
   const temp = await mkdtemp(path.join(os.tmpdir(), 'unskip-coverage-'));
   const source = path.resolve(root, file);
   const copy = path.join(path.dirname(source), `${path.basename(source, path.extname(source))}.without-${randomUUID()}${path.extname(source)}`);
@@ -53,15 +53,27 @@ export async function linesOnlyThisTestRuns({ root, file, before, target, sandbo
     await writeFile(copy, before);
     const withoutFile = path.relative(root, copy).split(path.sep).join('/');
     const withoutTest = await runCoverage({ root, file: withoutFile, target, temp, label: 'without-test', sandbox });
-    const lines = new Set([...withTest].filter((line) => !withoutTest.has(line)));
-    if (!target.generated?.length) return { lines, onlyGenerated: false };
+    let lines = new Set([...withTest].filter((line) => !withoutTest.has(line)));
+    let scope = 'file';
+    let reach;
+    if (suiteLines instanceof Set) {
+      const suiteExclusive = new Set([...withTest].filter((line) => !suiteLines.has(line)));
+      if (suiteExclusive.size) {
+        lines = suiteExclusive;
+        scope = 'suite';
+        reach = suiteExclusive.size;
+      } else {
+        reach = 0;
+      }
+    }
+    if (!target.generated?.length) return { lines, onlyGenerated: false, scope, reach };
     const builtLines = (await readFile(path.resolve(root, target.builtFile), 'utf8')).split(/\r?\n/);
     const generated = await generatedLines(root, target);
     const filtered = new Set([...lines].filter((line) => {
       const text = builtLines[line - 1]?.trim() ?? '';
       return text.length <= 3 || !generated.has(text);
     }));
-    return filtered.size ? { lines: filtered, onlyGenerated: false } : { lines, onlyGenerated: true };
+    return filtered.size ? { lines: filtered, onlyGenerated: false, scope, reach } : { lines, onlyGenerated: true, scope, reach };
   } finally {
     await rm(copy, { force: true });
     await rm(temp, { recursive: true, force: true });

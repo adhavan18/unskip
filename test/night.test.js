@@ -1,0 +1,229 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { runNight } from '../src/night.js';
+import { git, plainTest, tinyProject } from './helpers/tiny-project.js';
+
+function setupParts({ verdict = 'passes', referee = async () => ({ ok: true, reasons: [] }), fix = async () => ({ status: 'completed' }), gate = null, history = async () => ({ shape: 'none' }), beforeReferee = null } = {}) {
+  let runCount = 0;
+  const parts = {
+    processes: { stopAll: () => 0 },
+    runSkip: async ({ skip }) => {
+      runCount += 1;
+      const kind = skip.title.includes('hollow') ? 'hollow' : skip.title.includes('fail') ? 'fails' : verdict;
+      return { verdict: kind, runs: [{ message: kind === 'fails' ? 'expected fail' : '', assertions: kind === 'hollow' ? 0 : 1 }] };
+    },
+    runSuite: async () => ({ passed: new Set(['suite']), failed: new Set() }),
+    history,
+    prepareReleases: async () => [],
+    fix,
+    referee: async (args) => { if (beforeReferee) await beforeReferee(args); return referee(args); },
+    gateAndMerge: async ({ change }) => {
+      if (gate) return gate(change);
+      await git(change.dir, 'push', '--quiet', change.remote, 'HEAD:main');
+      return { merged: true, number: 1, url: 'local', sha: await git(change.dir, 'rev-parse', 'HEAD') };
+    },
+    get runCount() { return runCount; },
+  };
+  return parts;
+}
+
+function provider(responses = []) {
+  let index = 0;
+  const calls = [];
+  return {
+    calls,
+    model: () => ({ id: 'fake', supports: ['text'], async generate({ messages }) {
+      calls.push(messages);
+      const response = responses[index] ?? '{"block":false,"reasons":[]}';
+      index += 1;
+      return { content: typeof response === 'function' ? response(messages) : response };
+    } }),
+  };
+}
+
+async function events(fixture) {
+  const text = await readFile(path.join(fixture.root, 'runs/tiny/night.jsonl'), 'utf8');
+  return text.trim().split('\n').map((line) => JSON.parse(line));
+}
+async function run(fixture, parts, model = () => provider().model()) {
+  await runNight({ root: fixture.root, name: 'tiny', target: fixture.target, parts, model });
+}
+
+test('a passing skip merges once and removes the skip on remote main', async () => {
+  const fixture = await tinyProject();
+  try {
+    const parts = setupParts();
+    await run(fixture, parts);
+    const lines = await events(fixture);
+    assert.equal(lines.filter((item) => item.type === 'merged').length, 1);
+    assert.equal(lines.filter((item) => item.type === 'finished').length, 1);
+    assert.doesNotMatch(await fixture.source('test/one.js'), /test\.skip/);
+  } finally { await fixture.cleanup(); }
+});
+
+test('hollow tests are reported without attempting a fix or merge', async () => {
+  const fixture = await tinyProject({ files: { 'test/one.js': plainTest('hollow') } });
+  try {
+    let fixes = 0;
+    const parts = setupParts({ fix: async () => { fixes += 1; return {}; } });
+    await run(fixture, parts);
+    const lines = await events(fixture);
+    assert.equal(lines.filter((item) => item.type === 'finished')[0].verdict, 'hollow');
+    assert.equal(lines.some((item) => item.type === 'fix-started' || item.type === 'merged'), false);
+    assert.equal(fixes, 0);
+  } finally { await fixture.cleanup(); }
+});
+
+test('different clear judge verdicts leave a failing test contested', async () => {
+  const fixture = await tinyProject({ files: { 'test/one.js': plainTest('fails') } });
+  try {
+    let fixes = 0;
+    const answer = (verdict) => JSON.stringify({ verdict, why: 'reason', quotes: [{ file: 'test/one.js', text: "test.skip('fails'" }], question: '' });
+    const responses = [answer('fix'), answer('wrong-test')];
+    await run(fixture, setupParts({ fix: async () => { fixes += 1; return {}; } }), () => ({ id: 'fake', supports: ['text'], generate: async () => ({ content: responses.shift() }) }));
+    const lines = await events(fixture);
+    assert.equal(lines.find((item) => item.type === 'finished').verdict, 'contested');
+    assert.equal(lines.some((item) => item.type === 'fix-started'), false);
+    assert.equal(fixes, 0);
+  } finally { await fixture.cleanup(); }
+});
+
+test('disagreement with an unproven judge leaves a failing test unproven', async () => {
+  const fixture = await tinyProject({ files: { 'test/one.js': plainTest('fails') } });
+  try {
+    const answer = (verdict) => JSON.stringify({ verdict, why: 'reason', quotes: [{ file: 'test/one.js', text: "test.skip('fails'" }], question: '' });
+    const responses = [answer('fix'), answer('unproven')];
+    await run(fixture, setupParts(), () => ({ id: 'fake', supports: ['text'], generate: async () => ({ content: responses.shift() }) }));
+    assert.equal((await events(fixture)).find((item) => item.type === 'finished').verdict, 'unproven');
+  } finally { await fixture.cleanup(); }
+});
+
+test('fixer refusal is carried into the retry and bounded at two attempts', async () => {
+  const fixture = await tinyProject({ files: { 'test/one.js': plainTest('fails') } });
+  try {
+    let checks = 0;
+    const prompts = [];
+    const responses = [1, 2].map(() => JSON.stringify({ verdict: 'fix', why: 'product issue', quotes: [{ file: 'test/one.js', text: "test.skip('fails'" }], question: '' })).concat(['{"block":false,"reasons":[]}']);
+    const parts = setupParts({
+      fix: async ({ prompt }) => { prompts.push(prompt); return { status: 'completed' }; },
+      referee: async () => ({ ok: ++checks > 1, reasons: checks === 1 ? ['first refusal'] : [] }),
+    });
+    await run(fixture, parts, () => { let i = 0; return { id: 'fake', supports: ['text'], generate: async () => ({ content: responses[i++] }) }; });
+    const lines = await events(fixture);
+    assert.equal(lines.filter((item) => item.type === 'fix-started').length, 2);
+    assert.match(prompts[1], /first refusal/);
+    assert.equal(lines.filter((item) => item.type === 'merged').length, 1);
+  } finally { await fixture.cleanup(); }
+});
+
+test('a refused revive is not tried a second time', async () => {
+  const fixture = await tinyProject();
+  try {
+    let checks = 0;
+    const parts = setupParts({ referee: async () => ({ ok: ++checks > 1, reasons: ['unchanged revive'] }) });
+    await run(fixture, parts);
+    const lines = await events(fixture);
+    assert.equal(lines.filter((item) => item.type === 'fix-started').length, 1);
+    assert.equal(lines.filter((item) => item.type === 'finished')[0].verdict, 'unproven');
+    assert.equal(lines.some((item) => item.type === 'merged'), false);
+  } finally { await fixture.cleanup(); }
+});
+
+test('two revives in one file both merge against the updated remote, including adjacent skips', async () => {
+  for (const separator of ['', '\n']) {
+    const fixture = await tinyProject({ files: { 'test/one.js': `${plainTest('first').trimEnd()}${separator}${plainTest('second')}` } });
+    try {
+      await run(fixture, setupParts());
+      const lines = await events(fixture);
+      assert.equal(lines.filter((item) => item.type === 'merged').length, 2, JSON.stringify(lines));
+      assert.equal(lines.filter((item) => item.type === 'finished').length, 2);
+      assert.doesNotMatch(await fixture.source('test/one.js'), /test\.skip/);
+    } finally { await fixture.cleanup(); }
+  }
+});
+
+test('a blocking reviewer prevents merge', async () => {
+  const fixture = await tinyProject();
+  try {
+    const model = () => { let i = 0; return { id: 'fake', supports: ['text'], generate: async () => ({ content: i++ === 0 ? '{"block":true,"reasons":["unsafe"]}' : '{"block":true,"reasons":["unsafe"]}' }) }; };
+    await run(fixture, setupParts(), model);
+    const lines = await events(fixture);
+    assert.equal(lines.find((item) => item.type === 'finished').verdict, 'unproven');
+    assert.equal(lines.some((item) => item.type === 'merged'), false);
+  } finally { await fixture.cleanup(); }
+});
+
+test('files left by referee are not included in the commit', async () => {
+  const fixture = await tinyProject();
+  try {
+    const parts = setupParts({ beforeReferee: async ({ dir }) => { await writeFile(path.join(dir, 'junk.db'), 'noise'); } });
+    await run(fixture, parts);
+    assert.equal((await git(fixture.repo, 'show', 'main:junk.db').catch(() => 'missing')), 'missing');
+  } finally { await fixture.cleanup(); }
+});
+
+async function childRun(fixture, hangAt = '') {
+  return spawn(process.execPath, [new URL('./helpers/night-child.mjs', import.meta.url).pathname], {
+    cwd: path.dirname(path.dirname(new URL(import.meta.url).pathname)),
+    env: { ...process.env, TINY_ROOT: fixture.root, TINY_TARGET: JSON.stringify(fixture.target), HANG_AT: hangAt, HANG_MARKER: path.join(fixture.root, 'hang.marker') },
+    stdio: 'ignore',
+  });
+}
+async function until(check, timeout = 8000) {
+  const start = Date.now();
+  while (Date.now() - start < timeout) { if (await check()) return; await delay(30); }
+  throw new Error('Timed out waiting for child state');
+}
+
+test('a killed run resumes completed work and emits one terminal event per skip', async () => {
+  for (const hangAt of ['fix', 'referee', 'gateAndMerge']) {
+    const fixture = await tinyProject({ files: { 'test/one.js': `${plainTest('fail-first')}${plainTest('fail-second')}` } });
+    let child;
+    try {
+      child = await childRun(fixture, hangAt);
+      await until(async () => { try { await readFile(path.join(fixture.root, 'hang.marker')); return true; } catch { return false; } });
+      child.kill('SIGKILL');
+      await new Promise((resolve) => child.once('exit', resolve));
+      child = await childRun(fixture);
+      await new Promise((resolve, reject) => { child.once('exit', (code) => code === 0 ? resolve() : reject(new Error(`child exit ${code}`))); child.once('error', reject); });
+      const lines = await events(fixture);
+      const ids = new Set(lines.filter((item) => item.type === 'finished').map((item) => item.id));
+      assert.equal(ids.size, 2);
+      assert.equal(lines.filter((item) => item.type === 'finished').length, 2);
+      for (const id of ids) {
+        assert.equal(lines.filter((item) => item.type === 'ran' && item.id === id).length, 1);
+        assert.ok(lines.filter((item) => item.type === 'merged' && item.id === id).length <= 1);
+      }
+      assert.equal(lines.some((item) => item.type === 'process-start' && item.resumed), true);
+    } finally { if (child && child.exitCode === null) child.kill('SIGKILL'); await fixture.cleanup(); }
+  }
+});
+
+test('a second night refuses while the first process owns the lock', async () => {
+  const fixture = await tinyProject({ files: { 'test/one.js': plainTest('fail-one') } });
+  let child;
+  try {
+    child = await childRun(fixture, 'referee');
+    await until(async () => { try { return (await readFile(path.join(fixture.root, 'state/lock.json'), 'utf8')).length > 0; } catch { return false; } });
+    await assert.rejects(runNight({ root: fixture.root, name: 'tiny', target: fixture.target, parts: setupParts(), model: () => provider().model() }), /Another night is running/);
+  } finally { if (child && child.exitCode === null) { child.kill('SIGKILL'); await new Promise((resolve) => child.once('exit', resolve)); } await fixture.cleanup(); }
+});
+
+test('SIGTERM stops a night promptly and the following night resumes', async () => {
+  const fixture = await tinyProject({ files: { 'test/one.js': plainTest('fail-one') } });
+  let child;
+  try {
+    child = await childRun(fixture, 'referee');
+    await until(async () => { try { return (await readFile(path.join(fixture.root, 'state/lock.json'), 'utf8')).length > 0; } catch { return false; } });
+    child.kill('SIGTERM');
+    const exit = await Promise.race([new Promise((resolve) => child.once('exit', resolve)), delay(5000).then(() => 'timeout')]);
+    assert.notEqual(exit, 'timeout');
+    child = await childRun(fixture);
+    await new Promise((resolve, reject) => { child.once('exit', (code) => code === 0 ? resolve() : reject(new Error(`child exit ${code}`))); child.once('error', reject); });
+    assert.equal((await events(fixture)).some((item) => item.type === 'process-start' && item.resumed), true);
+  } finally { if (child && child.exitCode === null) child.kill('SIGKILL'); await fixture.cleanup(); }
+});

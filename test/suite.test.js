@@ -55,6 +55,40 @@ test('runSuite rejects when more than a quarter of files are missing', async () 
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test('runSuite collects complete lcov coverage per shard when requested', async () => {
+  const { mkdtemp, mkdir, writeFile, chmod, rm } = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const root = await mkdtemp(path.join(os.tmpdir(), 'unskip-suite-coverage-'));
+  try {
+    await mkdir(path.join(root, 'test'));
+    await writeFile(path.join(root, 'test/a.js'), '');
+    await writeFile(path.join(root, 'test/b.js'), '');
+    const fake = path.join(root, 'bun.js');
+    await writeFile(fake, `#!/usr/bin/env node\nconst fs=require('node:fs');const out=process.argv.find(x=>x.startsWith('--reporter-outfile=')).slice(19);const dir=process.argv.find(x=>x.startsWith('--coverage-dir=')).slice(15);const files=process.argv.filter(x=>x.startsWith('./')).map(x=>x.slice(2));fs.mkdirSync(dir,{recursive:true});const nl=String.fromCharCode(10);fs.writeFileSync(dir+'/lcov.info',['SF:dist/app.js','DA:4,1','DA:9,0','end_of_record'].join(nl));fs.writeFileSync(out,'<testsuites><testsuite name="bun test">'+files.map(file=>'<testcase name="pass" file="'+file+'"/>').join('')+'</testsuite></testsuites>');`);
+    await chmod(fake, 0o755);
+    const result = await runSuite({ root, target: { suite: ['test/*.js'], command: [fake], env: {}, path: '', builtFile: 'dist/app.js', timeoutMs: 5000 }, shards: 1, coverage: true, sandbox: false });
+    assert.deepEqual([...result.lines], [4]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('runSuite leaves coverage undefined when a shard has no lcov output', async () => {
+  const { mkdtemp, mkdir, writeFile, chmod, rm } = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const root = await mkdtemp(path.join(os.tmpdir(), 'unskip-suite-no-coverage-'));
+  try {
+    await mkdir(path.join(root, 'test'));
+    await writeFile(path.join(root, 'test/a.js'), '');
+    await writeFile(path.join(root, 'test/b.js'), '');
+    const fake = path.join(root, 'bun.js');
+    await writeFile(fake, `#!/usr/bin/env node\nconst fs=require('node:fs');const out=process.argv.find(x=>x.startsWith('--reporter-outfile=')).slice(19);const dir=process.argv.find(x=>x.startsWith('--coverage-dir=')).slice(15);const files=process.argv.filter(x=>x.startsWith('./')).map(x=>x.slice(2));if(files.includes('test/a.js')){fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(dir+'/lcov.info','SF:dist/app.js\\nDA:4,1\\nend_of_record\\n');}fs.writeFileSync(out,'<testsuites><testsuite name="bun test">'+files.map(file=>'<testcase name="pass" file="'+file+'"/>').join('')+'</testsuite></testsuites>');`);
+    await chmod(fake, 0o755);
+    const result = await runSuite({ root, target: { suite: ['test/*.js'], command: [fake], env: {}, path: '', builtFile: 'dist/app.js', timeoutMs: 5000 }, shards: 2, coverage: true, sandbox: false });
+    assert.equal(result.lines, undefined);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('runSuite splits files and records testcase statuses with unique keys', async () => {
   const { mkdtemp, mkdir, writeFile, chmod, rm } = await import('node:fs/promises');
   const os = await import('node:os');

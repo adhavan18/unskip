@@ -12,7 +12,7 @@ function stageDeps(diff = { ok: true, reasons: [] }, namedVerdict = 'passes', re
     runNamed: async (options) => { calls.push(`named:${options.times}`); assert.equal(options.sandbox, undefined); return { verdict: namedVerdict }; },
     runSuite: async () => { calls.push('suite'); return { passed: new Set(['test > ok']) }; },
     regressions: () => { calls.push('regressions'); return regressionList; },
-    linesOnlyThisTestRuns: async ({ root, file, before }) => { assert.equal(root, params.dir); assert.equal(file, params.skip.file); assert.equal(before, 'base source'); return { lines: new Set([4]), onlyGenerated: true }; },
+    linesOnlyThisTestRuns: async ({ root, file, before }) => { assert.equal(root, params.dir); assert.equal(file, params.skip.file); assert.equal(before, 'base source'); return { lines: new Set([4]), onlyGenerated: true, scope: 'file', reach: undefined }; },
     mutants: () => [{ id: 'm', line: 4 }],
     applyMutant: () => 'a;\nb;\nc;\nbroken;',
     readBuilt: async () => 'a;\nb;\nc;\nd;',
@@ -37,6 +37,8 @@ test('referee runs stages in order and returns bug-check proof', async () => {
   assert.equal(result.bugCheck.suiteSize, 1);
   assert.equal(result.bugCheck.example, null);
   assert.equal(result.bugCheck.onlyGenerated, true);
+  assert.equal(result.bugCheck.scope, 'file');
+  assert.equal(result.bugCheck.reach, undefined);
   assert.deepEqual(calls, ['diff', 'build', 'named:5', 'suite', 'regressions', 'bugCheck', 'named:1', 'suite', 'regressions']);
 });
 
@@ -60,6 +62,24 @@ test('referee returns an only-test mutant example and clean suite size', async (
   assert.deepEqual(result.bugCheck.example, { file: 'dist/app.js', line: 4, before: 'd;', after: 'broken;' });
 });
 
+test('referee maps a unique long bundled line back to product source', async () => {
+  const { mkdtemp, mkdir, rm, writeFile } = await import('node:fs/promises');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'unskip-referee-location-'));
+  try {
+    await mkdir(path.join(dir, 'src'));
+    await writeFile(path.join(dir, 'src/product.js'), 'const value = 1;\n');
+    const { deps } = stageDeps();
+    deps.linesOnlyThisTestRuns = async () => ({ lines: new Set([4]), onlyGenerated: false });
+    deps.readBuilt = async () => 'a;\nb;\nc;\nconst value = 1;';
+    deps.applyMutant = () => 'a;\nb;\nc;\nconst value = 2;';
+    deps.runNamed = async ({ times }) => ({ verdict: times === 5 ? 'passes' : 'fails' });
+    const result = await referee({ ...params, dir, target: { ...params.target, productPaths: ['src'] }, deps });
+    assert.deepEqual(result.bugCheck.example, { file: 'src/product.js', line: 1, before: 'const value = 1;', after: 'const value = 2;' });
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 test('referee counts unparsable planted code as error without running the named test', async () => {
   const { deps } = stageDeps();
   deps.applyMutant = () => 'const =';
@@ -71,12 +91,13 @@ test('referee counts unparsable planted code as error without running the named 
   let plantedVerdict;
   deps.bugCheck = async ({ runTest }) => {
     plantedVerdict = await runTest({ id: 'bad', line: 1 });
-    return { proven: false };
+    return { proven: false, tried: 1 };
   };
   const result = await referee({ ...params, deps });
   assert.equal(plantedVerdict, 'error');
   assert.equal(namedRuns, 1);
   assert.equal(result.ok, false);
+  assert.deepEqual(result.reasons, ['It noticed none of the 1 bugs we planted.']);
 });
 
 test('referee retries transient suite losses and reports them as unsteady', async () => {
@@ -89,6 +110,7 @@ test('referee retries transient suite losses and reports them as unsteady', asyn
   deps.regressions = (_before, after) => after.passed.size ? [] : ['test > ok'];
   const result = await referee({ ...params, deps });
   assert.equal(result.ok, true);
+  assert.deepEqual(result.unsteady, ['test > ok']);
   assert.deepEqual(result.bugCheck.unsteady, ['test > ok']);
 });
 
@@ -100,10 +122,107 @@ test('planted bug is a regression only when the same suite loss repeats', async 
     return { passed: new Set(suiteRuns === 2 ? [] : ['test > ok']) };
   };
   deps.regressions = (_before, after) => after.passed.size ? [] : ['test > ok'];
-  const result = await referee({ ...params, deps });
+  const baseline = { passed: new Set(['a', 'b', 'c', 'd', 'e']) };
+  const result = await referee({ ...params, baseline, deps });
   assert.equal(result.ok, true);
   assert.equal(suiteRuns, 3);
+  assert.deepEqual(result.unsteady, ['test > ok']);
   assert.deepEqual(result.bugCheck.unsteady, ['test > ok']);
+});
+
+test('referee counts a suite-wide mutant loss without rerunning the suite', async () => {
+  const { deps } = stageDeps();
+  const baseline = { passed: new Set(['a', 'b', 'c', 'd', 'e']) };
+  let suiteRuns = 0;
+  deps.runSuite = async () => {
+    suiteRuns += 1;
+    return { passed: new Set(suiteRuns === 1 ? [...baseline.passed] : ['a', 'b', 'c']) };
+  };
+  deps.regressions = (_before, after) => [...baseline.passed].filter((item) => !after.passed.has(item));
+  deps.runNamed = async ({ times }) => ({ verdict: times === 5 ? 'passes' : 'fails' });
+  const result = await referee({ ...params, baseline, deps });
+  assert.equal(suiteRuns, 2);
+  assert.equal(result.ok, true);
+});
+
+test('referee rejects an untrusted baseline below 90 percent passing', async () => {
+  const { deps, calls } = stageDeps();
+  await assert.rejects(referee({ ...params, baseline: { passed: new Set(['one', 'two', 'three', 'four']), failed: new Set(['bad']) }, deps }), /The project's own tests do not pass; build it first/);
+  assert.deepEqual(calls, []);
+});
+
+test('referee uses suite lines only when product files did not change and carries reach metadata', async () => {
+  const { deps } = stageDeps();
+  const baseline = { passed: new Set(['test > ok']), lines: new Set([1, 2]) };
+  deps.changes = async () => ({ files: [{ path: 'test/a.js', status: 'M', added: 1, removed: 0 }] });
+  let suppliedLines;
+  deps.linesOnlyThisTestRuns = async ({ suiteLines }) => {
+    suppliedLines = suiteLines;
+    return { lines: new Set([4]), onlyGenerated: false, scope: 'suite', reach: 1 };
+  };
+  deps.bugCheck = async () => ({ proven: true });
+  const result = await referee({ ...params, baseline, deps });
+  assert.equal(suppliedLines, baseline.lines);
+  assert.equal(result.bugCheck.scope, 'suite');
+  assert.equal(result.bugCheck.reach, 1);
+});
+
+test('referee falls back to file coverage when suite lines have no possible bug', async () => {
+  const { deps } = stageDeps();
+  const baseline = { passed: new Set(['test > ok']), lines: new Set([1, 2]) };
+  deps.changes = async () => ({ files: [{ path: 'test/a.js', status: 'M', added: 1, removed: 0 }] });
+  const scopes = [];
+  deps.linesOnlyThisTestRuns = async ({ suiteLines }) => {
+    scopes.push(suiteLines ? 'suite' : 'file');
+    return suiteLines
+      ? { lines: new Set([1]), onlyGenerated: false, scope: 'suite', reach: 3 }
+      : { lines: new Set([4]), onlyGenerated: false, scope: 'file' };
+  };
+  deps.mutants = (_source, _file, { lines }) => lines.has(1) ? [] : [...lines].map((line) => ({ id: String(line), line }));
+  deps.bugCheck = async ({ candidates }) => { assert.deepEqual(candidates.map(({ line }) => line), [4]); return { proven: true }; };
+  const result = await referee({ ...params, baseline, deps });
+  assert.deepEqual(scopes, ['suite', 'file']);
+  assert.equal(result.bugCheck.scope, 'file');
+  assert.equal(result.bugCheck.reach, 3);
+});
+
+test('referee counts a mutant breaking over 20 percent of the suite without making it the example', async () => {
+  const { deps } = stageDeps();
+  const baseline = { passed: new Set(Array.from({ length: 10 }, (_, index) => `test ${index}`)) };
+  deps.runNamed = async ({ times }) => ({ verdict: times === 5 ? 'passes' : 'fails' });
+  let suiteRuns = 0;
+  deps.runSuite = async () => {
+    suiteRuns += 1;
+    return { passed: suiteRuns === 1 ? baseline.passed : new Set(['test 0', 'test 1', 'test 2', 'test 3', 'test 4', 'test 5', 'test 6', 'test 7']) };
+  };
+  deps.regressions = (_before, after) => [...baseline.passed].filter((item) => !after.passed.has(item));
+  deps.bugCheck = async ({ runTest, runSuite: suite }) => {
+    assert.equal(await runTest({ id: 'wide', line: 4 }), 'fail');
+    assert.equal(await suite({ id: 'wide' }), 'fail');
+    return { proven: true, caught: 1, tried: 1 };
+  };
+  const result = await referee({ ...params, baseline, deps });
+  assert.equal(result.bugCheck.caught, 1);
+  assert.equal(result.bugCheck.example, null);
+});
+
+test('referee does not use suite line numbers when product files changed', async () => {
+  const { deps } = stageDeps();
+  deps.changes = async () => ({ files: [{ path: 'src/product.js', status: 'M', added: 1, removed: 0 }] });
+  let suppliedLines = 'unset';
+  deps.linesOnlyThisTestRuns = async ({ suiteLines }) => {
+    suppliedLines = suiteLines;
+    return { lines: new Set([4]), onlyGenerated: false };
+  };
+  deps.bugCheck = async () => ({ proven: true });
+  await referee({ ...params, baseline: { ...params.baseline, lines: new Set([1]) }, deps });
+  assert.equal(suppliedLines, undefined);
+});
+
+test('referee accepts a trusted baseline despite its recorded failures', async () => {
+  const { deps } = stageDeps();
+  const result = await referee({ ...params, baseline: { passed: new Set(['test > ok']), failed: new Set(['bad']), trusted: true }, deps });
+  assert.equal(result.ok, true);
 });
 
 test('referee stops at the first failed stage', async () => {
