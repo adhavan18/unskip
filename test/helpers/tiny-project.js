@@ -39,13 +39,13 @@ export async function tinyProject({ files = {}, tests = ['test/one.js'], name = 
     };
     return {
       root: base, repo, target,
-      async cleanup() { await rm(base, { recursive: true, force: true }); },
+      async cleanup() { await rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); },
       async source(file) { return git(repo, 'show', `refs/remotes/origin/main:${file}`); },
       async set(file, text) { const destination = path.join(repo, file); await mkdir(path.dirname(destination), { recursive: true }); await writeFile(destination, text); },
       async commit(message = 'change') { await git(repo, 'add', '.'); await git(repo, 'commit', '--quiet', '-m', message); await git(repo, 'push', '--quiet', 'origin', 'main'); },
     };
   } catch (error) {
-    await rm(base, { recursive: true, force: true });
+    await rm(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     throw error;
   }
 }

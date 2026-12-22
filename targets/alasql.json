@@ -14,6 +14,7 @@
   "link": ["node_modules"],
   "generated": ["src/alasqlparser.js"],
   "releases": { "npm": "alasql", "files": ["dist/alasql.fs.js", "dist/alasql.js"] },
+  "scanNeedsPush": true,
   "env": {},
   "timeoutMs": 120000,
   "protectedPaths": []

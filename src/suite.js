@@ -25,7 +25,7 @@ async function suiteFiles(root, target) {
     const entries = await Array.fromAsync(glob(pattern, { cwd: root }));
     for (const file of entries) found.add(file.split(path.sep).join('/'));
   }
-  return [...found].sort();
+  return [...found].sort((left, right) => left < right ? -1 : left > right ? 1 : 0);
 }
 
 async function runSuiteUnlocked({ root, target, shards = 6, sandbox = true, coverage = false }) {
@@ -76,7 +76,7 @@ async function runSuiteUnlocked({ root, target, shards = 6, sandbox = true, cove
       for (const item of shard.cases) result[item.status].add(item.key);
       for (const file of shard.missing) result.missing.add(file);
     }
-    result.missing = new Set([...result.missing].sort());
+    result.missing = new Set([...result.missing].sort((left, right) => left < right ? -1 : left > right ? 1 : 0));
     if (!result.passed.size) throw new Error('Suite run had no passed testcases');
     if (result.missing.size * 4 > files.length) throw new Error(`Suite run is missing more than a quarter of files: ${[...result.missing].join(', ')}`);
     if (coverage) result.lines = completeCoverage ? suiteLines : undefined;

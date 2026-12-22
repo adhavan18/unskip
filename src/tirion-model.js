@@ -1,10 +1,11 @@
 import { gitOk, git } from './git.js';
+import { stripCodeFence } from './agents.js';
 
 const textOf = (content) => (typeof content === 'string'
   ? content : content.map((part) => part.text ?? '').join('\n'));
 
 function isJson(text) {
-  try { JSON.parse(String(text).trim().replace(/^```(?:json)?\s*|\s*```$/g, '')); return true; } catch { return false; }
+  try { JSON.parse(stripCodeFence(text)); return true; } catch { return false; }
 }
 
 // Lets Omega's agents think with Tirion and the ChatGPT account it is signed in to, so there is no API key.

@@ -16,4 +16,5 @@ test('Omega agents have no tools and accept scripted JSON answers', async () => 
   assert.equal(checkQuotes(answer, () => 'return\tfalse;').verdict, 'fix');
   assert.equal(checkQuotes(answer, () => 'return true;').verdict, 'unproven');
   assert.throws(() => readAnswer('not json', judgeSchema), /valid JSON/);
+  assert.equal(readAnswer('```json {"verdict":"unproven","why":"","quotes":[],"question":""} ```', judgeSchema).verdict, 'unproven');
 });

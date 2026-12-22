@@ -23,6 +23,20 @@ test('tirion model retries once when the provider answer is not JSON', async () 
   } finally { await fixture.cleanup(); }
 });
 
+test('tirion model accepts fenced JSON without retrying', async () => {
+  const fixture = await tinyProject();
+  let calls = 0;
+  try {
+    const model = tirionModel({ readDir: fixture.repo, ask: async () => {
+      calls += 1;
+      return { status: 'completed', finalText: `\`\`\`json\n{"verdict":"unproven"}\n\`\`\`` };
+    } });
+    const result = await model.generate({ messages: [{ role: 'user', content: 'Judge this' }] });
+    assert.equal(calls, 1);
+    assert.equal(result.content, `\`\`\`json\n{"verdict":"unproven"}\n\`\`\``);
+  } finally { await fixture.cleanup(); }
+});
+
 test('tirion model refuses and restores a read-only checkout changed by an agent', async () => {
   const fixture = await tinyProject({ files: { 'test/one.js': "test.skip('case-1', () => { assert.equal(1, 1); });\n" } });
   const readDir = path.join(fixture.root, 'read-dir');

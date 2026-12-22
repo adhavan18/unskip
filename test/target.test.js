@@ -16,6 +16,11 @@ test('target validates required fields and expands home paths', () => {
   assert.throws(() => validateTarget(Object.fromEntries(Object.entries(target).filter(([key]) => key !== 'env'))), /env is required/);
 });
 
+test('readTarget rejects unchecked paths and accepts the legacy targets path', async () => {
+  for (const input of ['../x', 'a/../../b', '', path.resolve('/absolute')]) await assert.rejects(readTarget(input), /Target must be a name/);
+  assert.equal((await readTarget('targets/alasql.json')).github, 'adhavan18/alasql');
+});
+
 test('readTarget reads the AlaSQL target definition', async () => {
   const loaded = await readTarget(new URL('../targets/alasql.json', import.meta.url));
   assert.equal(loaded.github, 'adhavan18/alasql');

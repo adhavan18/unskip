@@ -211,6 +211,16 @@ export function createSteps({ project, target, log, cases, workDir, parts, dry =
     return sha;
   }
 
+  // In a fork SonarQube does not scan a pull request when it is opened, only when something is pushed to it.
+  // The same change as a new commit is enough. It is that commit which gets scanned and merged.
+  async function renew(id) {
+    const dir = treeOf(id);
+    await git(dir, 'commit', '--quiet', '--amend', '--no-edit', '--reset-author');
+    const sha = await git(dir, 'rev-parse', 'HEAD');
+    cases.save(id, { sha });
+    return sha;
+  }
+
   const merge = ({ id }) => parts.oneMerge(async () => {
     if (cases.read(id).merged) return { next: 'finish' };
     if (!await catchUp(id)) { cases.save(id, { verdict: 'unproven' }); return { next: 'finish' }; }
@@ -220,6 +230,7 @@ export function createSteps({ project, target, log, cases, workDir, parts, dry =
         dir: treeOf(id), branch: `unskip/${id}`, remote: target.remote, repo: target.github, base: target.base,
         projectKey: target.projectKey, sha: item.sha, title: commitMessage(item).split('\n')[0],
         body: pullRequestText({ ...item, target }),
+        ...(target.scanNeedsPush ? { renew: () => renew(id) } : {}),
       },
       fixAgain: (finding) => repair(id, finding),
       recheck: async () => true, // the referee has seen this exact commit, see check, catchUp and repair

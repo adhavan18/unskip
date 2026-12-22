@@ -68,8 +68,16 @@ async function keepWatch({ until, project, target, log, plan, handle, planFile }
   log.write({ type: 'watching', until: new Date(until).toISOString() });
   while (Date.now() < until) {
     await new Promise((resolve) => { setTimeout(resolve, Math.min(WATCH_EVERY, Math.max(0, until - Date.now()))); });
-    const { base } = await project.refresh();
-    const { skips } = await scanRepo(project.runDir, target.testDir);
+    let base;
+    let skips;
+    try {
+      ({ base } = await project.refresh());
+      ({ skips } = await scanRepo(project.runDir, target.testDir));
+    } catch (error) {
+      // No network for a moment is no reason to go home. The next look tries again.
+      log.write({ type: 'error', step: 'watch', message: String(error.message).slice(0, 500) });
+      continue;
+    }
     const fresh = skips.filter((skip) => !plan.some((item) => item.skip.id === skip.id)).map((skip) => ({ skip }));
     log.write({ type: 'looked', commit: base, fresh: fresh.length });
     plan.push(...fresh);

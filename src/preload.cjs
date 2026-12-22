@@ -14,10 +14,25 @@ let count = Number(fs.existsSync(output) ? fs.readFileSync(output, 'utf8') : 0) 
 function inTarget() {
   if (!file || !output) return false;
   return new Error().stack.split('\n').some((line) => {
-    const match = line.match(/\((.*):(\d+):(\d+)\)$/) || line.match(/at (.*):(\d+):(\d+)$/);
-    if (!match) return false;
-    const frame = match[1].startsWith('file://') ? decodeURIComponent(new URL(match[1]).pathname) : match[1];
-    return path.resolve(frame) === path.resolve(file) && Number(match[2]) >= from && Number(match[2]) <= to;
+    let frame = line;
+    if (frame.endsWith(')')) {
+      const open = frame.lastIndexOf('(');
+      if (open < 0) return false;
+      frame = frame.slice(open + 1, -1);
+    } else {
+      const marker = frame.lastIndexOf('at ');
+      if (marker < 0) return false;
+      frame = frame.slice(marker + 3);
+    }
+    const lastColon = frame.lastIndexOf(':');
+    const previousColon = frame.lastIndexOf(':', lastColon - 1);
+    if (lastColon < 0 || previousColon < 0) return false;
+    const lineNumber = Number(frame.slice(previousColon + 1, lastColon));
+    const columnNumber = Number(frame.slice(lastColon + 1));
+    if (!Number.isInteger(lineNumber) || !Number.isInteger(columnNumber)) return false;
+    const source = frame.slice(0, previousColon);
+    const resolved = source.startsWith('file://') ? decodeURIComponent(new URL(source).pathname) : source;
+    return path.resolve(resolved) === path.resolve(file) && lineNumber >= from && lineNumber <= to;
   });
 }
 
