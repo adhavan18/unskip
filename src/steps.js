@@ -211,11 +211,12 @@ export function createSteps({ project, target, log, cases, workDir, parts, dry =
     return sha;
   }
 
-  // In a fork SonarQube does not scan a pull request when it is opened, only when something is pushed to it.
-  // The same change as a new commit is enough. It is that commit which gets scanned and merged.
-  async function renew(id) {
+  // The same files as a new commit, see merger.js.
+  async function twin(id) {
     const dir = treeOf(id);
+    const files = await git(dir, 'rev-parse', 'HEAD^{tree}');
     await git(dir, 'commit', '--quiet', '--amend', '--no-edit', '--reset-author');
+    if (await git(dir, 'rev-parse', 'HEAD^{tree}') !== files) throw new Error('A twin commit must have the same files');
     const sha = await git(dir, 'rev-parse', 'HEAD');
     cases.save(id, { sha });
     return sha;
@@ -230,7 +231,7 @@ export function createSteps({ project, target, log, cases, workDir, parts, dry =
         dir: treeOf(id), branch: `unskip/${id}`, remote: target.remote, repo: target.github, base: target.base,
         projectKey: target.projectKey, sha: item.sha, title: commitMessage(item).split('\n')[0],
         body: pullRequestText({ ...item, target }),
-        ...(target.scanNeedsPush ? { renew: () => renew(id) } : {}),
+        ...(target.scanNeedsPush ? { twin: () => twin(id) } : {}),
       },
       fixAgain: (finding) => repair(id, finding),
       recheck: async () => true, // the referee has seen this exact commit, see check, catchUp and repair

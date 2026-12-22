@@ -6,6 +6,8 @@ function checked(result, command) {
 export function createGitHub({ run, allowed = [] }) {
   async function push({ dir, branch, remote = 'origin' }) {
     if (branch === 'main' || branch === 'master') throw new Error(`Refusing to push protected branch ${branch}`);
+    // Somebody may have deleted the branch on GitHub, so look first.
+    checked(await run(['git', 'fetch', '--quiet', '--prune', remote], { cwd: dir }), 'git fetch');
     checked(await run(['git', 'push', '--force-with-lease', remote, `${branch}:${branch}`], { cwd: dir }), 'git push');
   }
 

@@ -51,8 +51,26 @@ export function createSonar({ fetch: fetchImpl = globalThis.fetch, sleep = (ms) 
     }
   }
 
-  async function result({ projectKey, sha, pr, main }) {
-    const deadline = Date.now() + timeoutMs;
+  // True as soon as SonarQube has heard of the pull request.
+  async function knows({ projectKey, pr }) {
+    const deadline = Date.now() + 2 * 60 * 1000;
+    try {
+      while (Date.now() < deadline) {
+        const list = await request('api/project_pull_requests/list', { project: projectKey }, deadline);
+        const known = (list.pullRequests ?? []).some((item) => String(item.key) === String(pr));
+        await bounded(wait(pollMs, sleep), deadline);
+        if (known) return true;
+      }
+    } catch (error) {
+      if (!(error instanceof TimeoutError)) throw error;
+    }
+    return false;
+  }
+
+  // sha may be a list: commits with exactly the same files, of which any may be the scanned one.
+  async function result({ projectKey, sha: wanted, pr, main, timeoutMs: patience = timeoutMs }) {
+    const accepted = [wanted].flat();
+    const deadline = Date.now() + patience;
     try {
     while (Date.now() < deadline) {
       const list = main
@@ -61,7 +79,8 @@ export function createSonar({ fetch: fetchImpl = globalThis.fetch, sleep = (ms) 
       const entry = main
         ? (list.branches ?? []).find((item) => item.isMain === true || item.name === 'main')
         : (list.pullRequests ?? []).find((item) => String(item.key) === String(pr));
-      if (entry?.commit?.sha === sha) {
+      const sha = entry?.commit?.sha;
+      if (accepted.includes(sha)) {
         const gateResult = await request('api/qualitygates/project_status', main
           ? { projectKey, branch: entry.name }
           : { projectKey, pullRequest: pr }, deadline);
@@ -104,7 +123,8 @@ export function createSonar({ fetch: fetchImpl = globalThis.fetch, sleep = (ms) 
   }
 
   return {
-    pullRequestResult: ({ projectKey, pr, sha }) => result({ projectKey, pr, sha, main: false }),
+    knows,
+    pullRequestResult: ({ projectKey, pr, sha, timeoutMs: patience }) => result({ projectKey, pr, sha, main: false, timeoutMs: patience }),
     mainResult: ({ projectKey, sha }) => result({ projectKey, sha, main: true }),
   };
 }

@@ -20,6 +20,7 @@ import { runSkip } from './runner.js';
 import { createSonar } from './sonar.js';
 import { runSuite } from './suite.js';
 import { readTarget } from './target.js';
+import { overNetwork } from './network.js';
 import { safeNightPath } from './folders.js';
 import { tirionModel } from './tirion-model.js';
 
@@ -92,17 +93,23 @@ export async function main(argv = process.argv.slice(2), rootDir = root) {
   const outDir = path.join(stateDir, 'tirion');
   mkdirSync(outDir, { recursive: true });
   let log = null;
-  const ask = (options) => withPauses(async () => {
+  const note = (event) => log?.write(event);
+  const askOnce = async (options) => {
     let pid = null;
     try {
       return await askTirion({ repoGit, outDir, ...options, onStart: (value) => { pid = value; if (pid) processes.add(pid); } });
     } finally { if (pid) processes.remove(pid); }
-  }, { log: (event) => log?.write(event) });
+  };
+  const ask = (options) => withPauses(() => overNetwork(() => askOnce(options), {
+    failed: (result) => result.status !== 'completed', text: (result) => `${result.tail?.stderr}${result.tail?.stdout}`, log: note,
+  }), { log: note });
   const oneFixer = oneAtATime();
   const gh = process.env.UNSKIP_GH ?? 'gh';
   const github = createGitHub({
     allowed: [target.github],
-    run: (argv, options) => run(argv[0] === 'gh' ? [gh, ...argv.slice(1)] : argv, options),
+    run: (argv, options) => overNetwork(() => run(argv[0] === 'gh' ? [gh, ...argv.slice(1)] : argv, options), {
+      failed: (result) => result.code !== 0, text: (result) => result.stderr, log: note,
+    }),
   });
   const sonar = createSonar();
 
