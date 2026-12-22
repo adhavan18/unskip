@@ -56,7 +56,7 @@ test('history retains only tried transition bounds and caps concurrent release r
     assert.equal(result.since.version, '1.4.0');
     assert.equal(result.lastBad.version, '1.3.0');
     assert.ok(maximum <= 4);
-    assert.match(sentence(result), /Failed in 1.3.0 \(March 2013\), passes in every release tried since 1.4.0 \(March 2014\)/);
+    assert.equal(sentence(result), 'Failed in 1.3.0 (March 2013), then passed in every old release we tried from 1.4.0 (March 2014).');
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
@@ -117,9 +117,11 @@ test('history preserves the reason for an unusable outcome', async () => {
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('sentence counts usable outcomes and reports uncertainty', () => {
-  assert.equal(sentence({ shape: 'always-passed', since: { version: '0.3.9', date: '2017-03-01' }, outcomes: Array.from({ length: 9 }, (_, i) => ({ outcome: i ? 'pass' : 'unusable' })), couldNotRun: 1 }), 'Passes in all 8 releases tried, the oldest is 0.3.9 (March 2017). 1 could not be run.');
-  assert.equal(sentence({ shape: 'never-passed', outcomes: Array(8).fill({ outcome: 'fail' }), couldNotRun: 0 }), 'Failed in all 8 releases tried.');
-  assert.equal(sentence({ shape: 'started-passing', lastBad: { version: '0.3.9' }, since: { version: '0.6.4', date: '2020-09-01' } }), 'Failed in 0.3.9, passes in every release tried since 0.6.4 (September 2020).');
-  assert.equal(sentence({ shape: 'stopped-passing', lastGood: { version: '2.1.6' }, firstBad: { version: '4.0.6', date: '2023-06-01' } }), 'Passed up to 2.1.6, fails in every release tried since 4.0.6 (June 2023).');
+test('sentence hides failed release attempts unless none could run', () => {
+  assert.equal(sentence({ shape: 'always-passed', since: { version: '0.3.9', date: '2017-03-01' }, outcomes: Array.from({ length: 9 }, (_, i) => ({ outcome: i ? 'pass' : 'unusable' })), couldNotRun: 1 }), 'Passed in every old release we tried, back to 0.3.9 (March 2017).');
+  assert.equal(sentence({ shape: 'never-passed', outcomes: Array(8).fill({ outcome: 'fail' }), couldNotRun: 0 }), 'Failed in every old release we tried.');
+  assert.equal(sentence({ shape: 'unknown', outcomes: [{ outcome: 'unusable' }], couldNotRun: 1 }), 'No old releases could be run.');
+  assert.equal(sentence({ shape: 'unknown', outcomes: [{ outcome: 'pass' }], couldNotRun: 1 }), 'The old releases gave no clear answer.');
+  assert.equal(sentence({ shape: 'started-passing', lastBad: { version: '0.3.9' }, since: { version: '0.6.4', date: '2020-09-01' } }), 'Failed in 0.3.9, then passed in every old release we tried from 0.6.4 (September 2020).');
+  assert.equal(sentence({ shape: 'stopped-passing', lastGood: { version: '2.1.6' }, firstBad: { version: '4.0.6', date: '2023-06-01' } }), 'Passed up to 2.1.6, then failed in every old release we tried from 4.0.6 (June 2023).');
 });

@@ -85,13 +85,13 @@ export async function history({ skip, root, target, releases, runIn, times = 1, 
 
 export function sentence(result) {
   const label = (release) => `${release.version}${dateLabel(release.date) ? ` (${dateLabel(release.date)})` : ''}`;
-  const suffix = result.couldNotRun ? ` ${result.couldNotRun} could not be run.` : '';
   const tried = (result.outcomes ?? []).filter((item) => item.outcome !== 'unusable').length;
-  if (result.shape === 'always-passed') return `Passes in all ${tried} releases tried, the oldest is ${label(result.since)}.${suffix}`;
-  if (result.shape === 'started-passing') return `Failed in ${label(result.lastBad)}, passes in every release tried since ${label(result.since)}.${suffix}`;
-  if (result.shape === 'stopped-passing') return `Passed up to ${label(result.lastGood)}, fails in every release tried since ${label(result.firstBad)}.${suffix}`;
-  if (result.shape === 'never-passed') return `Failed in all ${tried} releases tried.${suffix}`;
-  if (result.shape === 'mixed') return `The test passed in some releases and failed in others.${suffix}`;
-  return `Not enough usable release outcomes to determine a history.${suffix}`;
+  if (result.shape === 'always-passed') return `Passed in every old release we tried, back to ${label(result.since)}.`;
+  if (result.shape === 'started-passing') return `Failed in ${label(result.lastBad)}, then passed in every old release we tried from ${label(result.since)}.`;
+  if (result.shape === 'stopped-passing') return `Passed up to ${label(result.lastGood)}, then failed in every old release we tried from ${label(result.firstBad)}.`;
+  if (result.shape === 'never-passed') return 'Failed in every old release we tried.';
+  if (result.shape === 'mixed') return 'The test passed in some old releases and failed in others.';
+  if (!tried) return 'No old releases could be run.';
+  return 'The old releases gave no clear answer.';
 }
 

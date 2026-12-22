@@ -3,6 +3,9 @@ import {
 } from '@future-agi/omega-core';
 import { judge, reviewer } from './agents.js';
 
+// A change that the referee or the reviewer sends back is tried again with their reasons in hand.
+const ATTEMPTS = [1, 2, 3];
+
 const next = (value) => ({ condition: { path: 'output.content.next', equals: value } });
 
 // Every step gets the id of the skipped test and answers with `next`, the way to go on.
@@ -23,14 +26,12 @@ export function createCrew({ steps, model, journal }) {
     history: step('history', steps.history),
     brief: step('brief', steps.brief),
     weigh: step('weigh', steps.weigh, { first: '{{nodes.judge_a.content}}', second: '{{nodes.judge_b.content}}' }),
-    make_1: step('make_1', (input) => steps.make({ ...input, attempt: 1 })),
-    check_1: step('check_1', (input) => steps.check({ ...input, attempt: 1 })),
-    make_2: step('make_2', (input) => steps.make({ ...input, attempt: 2 })),
-    check_2: step('check_2', (input) => steps.check({ ...input, attempt: 2 })),
-    make_3: step('make_3', (input) => steps.make({ ...input, attempt: 3 })),
-    check_3: step('check_3', (input) => steps.check({ ...input, attempt: 3 })),
-    dossier: step('dossier', steps.dossier),
-    accept: step('accept', steps.accept, { answer: '{{nodes.review.content}}' }),
+    ...Object.fromEntries(ATTEMPTS.flatMap((n) => [
+      [`make_${n}`, step(`make_${n}`, (input) => steps.make({ ...input, attempt: n }))],
+      [`check_${n}`, step(`check_${n}`, (input) => steps.check({ ...input, attempt: n }))],
+      [`dossier_${n}`, step(`dossier_${n}`, steps.dossier)],
+      [`accept_${n}`, step(`accept_${n}`, (input) => steps.accept({ ...input, attempt: n }), { answer: `{{nodes.review_${n}.content}}` })],
+    ])),
     merge: step('merge', steps.merge),
     finish: step('finish', steps.finish),
   };
@@ -45,7 +46,7 @@ export function createCrew({ steps, model, journal }) {
       ...Object.entries(work).map(([id, item]) => toolStep(id, item.tool, { arguments: item.input })),
       agentStep('judge_a', judgeAgent, { input: '{{nodes.brief.content.text}}', retry }),
       agentStep('judge_b', judgeAgent, { input: '{{nodes.brief.content.text}}', retry }),
-      agentStep('review', reviewAgent, { input: '{{nodes.dossier.content.text}}', retry }),
+      ...ATTEMPTS.map((n) => agentStep(`review_${n}`, reviewAgent, { input: `{{nodes.dossier_${n}.content.text}}`, retry })),
     ],
     edges: [
       workflowEdge('input', 'run'),
@@ -58,16 +59,19 @@ export function createCrew({ steps, model, journal }) {
       workflowEdge('judge_b', 'weigh'),
       workflowEdge('weigh', 'make_1', next('make')),
       workflowEdge('weigh', 'finish', next('finish')),
-      ...[1, 2, 3].flatMap((n) => [
+      ...ATTEMPTS.flatMap((n) => [
         workflowEdge(`make_${n}`, `check_${n}`),
-        workflowEdge(`check_${n}`, 'dossier', next('review')),
+        workflowEdge(`check_${n}`, `dossier_${n}`, next('review')),
         workflowEdge(`check_${n}`, 'finish', next('finish')),
-        ...(n < 3 ? [workflowEdge(`check_${n}`, `make_${n + 1}`, next('again'))] : []),
+        workflowEdge(`dossier_${n}`, `review_${n}`),
+        workflowEdge(`review_${n}`, `accept_${n}`),
+        workflowEdge(`accept_${n}`, 'merge', next('merge')),
+        workflowEdge(`accept_${n}`, 'finish', next('finish')),
+        ...(n < ATTEMPTS.length ? [
+          workflowEdge(`check_${n}`, `make_${n + 1}`, next('again')),
+          workflowEdge(`accept_${n}`, `make_${n + 1}`, next('again')),
+        ] : []),
       ]),
-      workflowEdge('dossier', 'review'),
-      workflowEdge('review', 'accept'),
-      workflowEdge('accept', 'merge', next('merge')),
-      workflowEdge('accept', 'finish', next('finish')),
       workflowEdge('merge', 'finish'),
     ],
     entryNodeIds: ['input'],

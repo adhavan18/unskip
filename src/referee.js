@@ -67,7 +67,7 @@ export async function referee({ dir, skip, target, mode, base, baseline, deps = 
   const built = await buildRun(sandboxArgv(buildCommand, { dir, env: target.env, path: target.path }), { cwd: dir, timeoutMs: target.timeoutMs, env: { ...process.env, ...target.env, PATH: [target.path, process.env.PATH].filter(Boolean).join(path.delimiter) } });
   if (built.code !== 0 || built.timedOut) return { ok: false, reasons: [`Build failed: ${built.stderr || built.stdout}`], bugCheck: null };
   const namedResult = await named({ root: dir, skip, target, times: 5 });
-  if (!['passes', 'uses-expect'].includes(namedResult.verdict)) return { ok: false, reasons: [`Named test verdict was ${namedResult.verdict}.`], bugCheck: null };
+  if (!['passes', 'uses-expect'].includes(namedResult.verdict)) return { ok: false, reasons: [[`The test itself: ${namedResult.verdict}.`, namedResult.runs?.find((item) => item.message)?.message].filter(Boolean).join('\n')], bugCheck: null };
   let after = await suiteRun({ root: dir, target });
   let lost = compare(baseline, after);
   const unsteady = [];
