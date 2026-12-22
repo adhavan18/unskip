@@ -146,6 +146,35 @@ test('two revives in one file both merge against the updated remote, including a
   }
 });
 
+test('a change written while another crew merged is judged on top of the newest code', async () => {
+  const fixture = await tinyProject({ files: { 'test/one.js': plainTest('fail-one'), 'test/two.js': plainTest('pass-two') } });
+  try {
+    let twoMerged;
+    const merged = new Promise((resolve) => { twoMerged = resolve; });
+    const judged = [];
+    const parts = setupParts({
+      fix: async ({ dir }) => { await merged; await writeFile(path.join(dir, 'product.js'), 'fixed\n'); return { status: 'completed' }; },
+      referee: async ({ dir, skip, base }) => {
+        if (skip.title === 'fail-one') judged.push((await git(dir, 'diff', '--cached', '--name-only', base)).split('\n').sort());
+        return { ok: true, reasons: [] };
+      },
+    });
+    const { gateAndMerge } = parts;
+    parts.gateAndMerge = async (options) => {
+      const result = await gateAndMerge(options);
+      if (options.change.title.includes('pass-two')) setTimeout(twoMerged, 1500);
+      return result;
+    };
+    const fix = JSON.stringify({ verdict: 'fix', why: 'product issue', quotes: [{ file: 'test/one.js', text: "test.skip('fail-one'" }], question: '' });
+    await run(fixture, parts, () => ({
+      id: 'fake', supports: ['text'],
+      generate: async ({ messages }) => ({ content: JSON.stringify(messages).includes('Look at this change') ? '{"block":false,"reasons":[]}' : fix }),
+    }));
+    assert.deepEqual(judged[0], ['product.js', 'test/one.js']);
+    assert.equal((await events(fixture)).filter((item) => item.type === 'merged').length, 2);
+  } finally { await fixture.cleanup(); }
+});
+
 test('a blocking reviewer prevents merge', async () => {
   const fixture = await tinyProject();
   try {

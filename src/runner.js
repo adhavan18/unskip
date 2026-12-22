@@ -7,8 +7,8 @@ import { sandboxArgv } from './sandbox.js';
 import { enableOne, findTests } from './scout.js';
 import { readCases } from './junit.js';
 
-function findCase(xml, skip, position = 1) {
-  const matching = readCases(xml).filter((item) => item.title === skip.title && JSON.stringify(item.parents) === JSON.stringify(skip.parents));
+function findCase(cases, skip, position = 1) {
+  const matching = cases.filter((item) => item.title === skip.title && JSON.stringify(item.parents) === JSON.stringify(skip.parents));
   const lineMatches = matching.filter((item) => item.line === skip.line);
   return lineMatches.length === 1 ? lineMatches[0] : matching[position - 1] ?? null;
 }
@@ -42,10 +42,9 @@ async function runTest({ root, skip, target, times, sandbox, enable }) {
       const command = [...target.command, '--preload', preload, '--reporter=junit', `--reporter-outfile=${junit}`, `./${path.relative(root, runFile).split(path.sep).join('/')}`];
       const argv = sandbox ? sandboxArgv(command, { dir: root, env, path: target.path, binds: [{ path: temp, write: true }, { path: preload, write: false }] }) : command;
       const result = await run(argv, { cwd: root, env: { ...process.env, ...env, PATH: [target.path, process.env.PATH].filter(Boolean).join(path.delimiter) }, timeoutMs: target.timeoutMs });
-      let xml;
       let cases = null;
-      try { xml = await readFile(junit, 'utf8'); cases = readCases(xml); } catch {}
-      const testCase = xml ? findCase(xml, activeSkip, sameTitlePosition) : null;
+      try { cases = readCases(await readFile(junit, 'utf8')); } catch {}
+      const testCase = cases ? findCase(cases, activeSkip, sameTitlePosition) : null;
       let assertions = 0;
       try { assertions = Number(await readFile(countPath, 'utf8')) || 0; } catch {}
       const testSource = original.split(/\r?\n/).slice(selected.line - 1, selected.endLine).join('\n');
@@ -53,7 +52,7 @@ async function runTest({ root, skip, target, times, sandbox, enable }) {
       if (usesExpect && assertions === 0) assertions = null;
       const neighbour = result.code !== 0 || result.signal ? cases?.find((item) => item.status === 'failed' && item !== testCase) : null;
       const outcome = result.timedOut ? 'timeout' : testCase?.status === 'skipped' || (cases && !testCase && !result.code && !result.signal) ? 'unreachable' : testCase ? (testCase.status === 'failed' ? 'fail' : neighbour ? 'breaks-neighbour' : result.code !== 0 || result.signal ? 'broken-file' : 'pass') : 'broken-file';
-      const message = (neighbour ? `Neighbour test failed: ${neighbour.title}` : testCase?.message || result.stderr || result.stdout).slice(0, 4000);
+      const message = (neighbour && testCase?.status !== 'failed' ? `Neighbour test failed: ${neighbour.title}` : testCase?.message || result.stderr || result.stdout).slice(0, 4000);
       results.push({ outcome, message, assertions, ms: result.ms });
       if (index > 0 && outcome !== results[0].outcome) {
         while (results.length < times) results.push({ outcome: 'not-run', message: '', assertions: 0, ms: 0 });

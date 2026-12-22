@@ -18,3 +18,12 @@ test('Omega agents have no tools and accept scripted JSON answers', async () => 
   assert.throws(() => readAnswer('not json', judgeSchema), /valid JSON/);
   assert.equal(readAnswer('```json {"verdict":"unproven","why":"","quotes":[],"question":""} ```', judgeSchema).verdict, 'unproven');
 });
+
+test('quotes that are not in the project are thrown out, and one real quote is needed', () => {
+  const real = { file: 'src/a.js', text: 'return false;' };
+  const made = { file: 'src/a.js', text: 'return maybe;' };
+  const read = () => 'function a() { return false; }';
+  assert.deepEqual(checkQuotes({ verdict: 'fix', quotes: [made, real] }, read), { verdict: 'fix', quotes: [real] });
+  assert.equal(checkQuotes({ verdict: 'fix', quotes: [made] }, read).verdict, 'unproven');
+  assert.equal(checkQuotes({ verdict: 'fix', quotes: [{ file: 'src/a.js', text: '  ' }] }, read).verdict, 'unproven');
+});

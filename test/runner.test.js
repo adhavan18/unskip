@@ -35,6 +35,7 @@ test('runner classifies pass, hollow, and fail', async () => {
     const { result, root } = await fixture(source);
     assert.equal(result.verdict, verdict, JSON.stringify(result));
     if (verdict === 'uses-expect') assert.equal(result.runs[0].assertions, null);
+    if (verdict === 'fails') assert.match(result.runs[0].message, /Expected: 2/);
     await rm(root, { recursive: true, force: true });
   }
 });

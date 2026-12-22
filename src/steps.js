@@ -110,10 +110,28 @@ export function createSteps({ project, target, log, cases, workDir, parts, dry =
     await git(dir, 'clean', '--quiet', '-fd');
   }
 
+  // Another crew may have merged while this change was being written. Judge it on top of the newest code,
+  // or the other crew's work looks like a part of it.
+  async function moveTo(id, base) {
+    const dir = treeOf(id);
+    await freshWorktree({ repo: project.repo, dir, branch: `unskip/${id}`, base, within: path.join(workDir, 'wt') });
+    await linkFolders({ from: project.repo, to: dir, folders: target.link });
+    if (!await gitOk(dir, 'apply', '--3way', '--index', cases.patchFile(id))) return false;
+    await writeFile(cases.patchFile(id), `${await git(dir, 'diff', '--cached', '--binary', base)}\n`);
+    cases.save(id, { base });
+    return true;
+  }
+
   async function examine(id) {
     const { skip, mode } = cases.read(id);
     await tidy(treeOf(id));
     const { base, baseline } = project.current();
+    if (cases.read(id).base !== base && !await moveTo(id, base)) {
+      const reasons = ['The newest code changed the same lines.'];
+      cases.save(id, { refusals: [...(cases.read(id).refusals ?? []), ...reasons], reason: reasons[0] });
+      log.write({ type: 'refused', id, by: 'referee', reasons });
+      return false;
+    }
     const result = await parts.referee({ dir: treeOf(id), skip, target, mode, base, baseline });
     if (result.unsteady?.length) log.write({ type: 'unsteady', id, tests: result.unsteady });
     if (result.bugCheck) {
