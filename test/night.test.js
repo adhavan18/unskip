@@ -367,3 +367,14 @@ test('a merge stays a merge when the project cannot be built after it', async ()
     assert.match(lines.find((item) => item.step === 'refresh').message, /no build today/);
   } finally { await fixture.cleanup(); }
 });
+
+test('the reviewer does not see files that test runs left behind', async () => {
+  const fixture = await tinyProject();
+  try {
+    const seen = [];
+    const parts = setupParts({ referee: async ({ dir }) => { await writeFile(path.join(dir, 'left.db'), 'x'); return { ok: true, reasons: [] }; } });
+    await run(fixture, parts, () => ({ id: 'fake', supports: ['text'], generate: async ({ messages }) => { seen.push(JSON.stringify(messages)); return { content: '{"block":false,"reasons":[]}' }; } }));
+    assert.equal(seen.length, 1);
+    assert.doesNotMatch(seen[0], /left\.db/);
+  } finally { await fixture.cleanup(); }
+});

@@ -166,6 +166,7 @@ export function createSteps({ project, target, log, cases, workDir, parts, dry =
 
   async function dossier({ id }) {
     const item = cases.read(id);
+    await tidy(treeOf(id)); // the reviewer sees the change, not what the test runs left behind
     const { diff } = await changes(treeOf(id), item.base);
     return { text: dossierText({ ...item, diff: short(diff, 12000) }) };
   }
