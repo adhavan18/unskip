@@ -96,7 +96,12 @@ export async function runNight({ root, name, target, options = {}, parts, model 
 
   const logFile = path.join(runDir, 'night.jsonl');
   const before = readLog(logFile).events;
-  const done = new Set(before.filter((event) => event.type === 'finished').map((event) => event.id));
+  const done = new Set();
+  const reopened = new Set();
+  for (const { type, id } of before) {
+    if (type === 'finished') done.add(id);
+    if (type === 'reopened') { done.delete(id); reopened.add(id); }
+  }
   const log = openLog(logFile);
   let stopping = false;
   const stop = () => {
@@ -139,7 +144,7 @@ export async function runNight({ root, name, target, options = {}, parts, model 
       const item = cases.read(id);
       if (now) cases.save(id, { skip: now });
       else if (!item.skip) { log.write({ type: 'finished', id, verdict: 'gone', reason: 'The test is no longer switched off.' }); return; }
-      const threadId = `${name}:${id}`;
+      const threadId = reopened.has(id) ? `${name}:${id}:2` : `${name}:${id}`;
       let failure = null;
       try {
         const thread = await app.getWorkflowState(threadId, { checkpointer });
@@ -160,6 +165,18 @@ export async function runNight({ root, name, target, options = {}, parts, model 
       }
     };
     await inParallel(plan, CREWS, handle);
+    // A repair often settles more than the test it was made for. Tests without an answer get one more look
+    // when the product has changed since they ran.
+    await inParallel(plan, CREWS, async ({ skip }) => {
+      const { id } = skip;
+      const { verdict, seen } = cases.read(id);
+      if (reopened.has(id) || verdict !== 'unproven' || !seen) return;
+      if (!await project.productChanged(seen, project.current().base)) return;
+      log.write({ type: 'reopened', id, reason: 'the product was repaired since it ran' });
+      reopened.add(id);
+      done.delete(id);
+      await handle({ skip });
+    });
     await keepWatch({ until: options.until, project, target, log, plan, handle, planFile: path.join(stateDir, 'plan.json') });
     log.write({ type: 'night-end', finished: plan.length });
   } finally {
