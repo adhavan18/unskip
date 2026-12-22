@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { withoutRepair } from './repair-check.js';
 import { run } from './exec.js';
 import { changes } from './worktree.js';
 import { checkDiff } from './rules.js';
@@ -64,7 +65,8 @@ export async function referee({ dir, skip, target, mode, base, baseline, deps = 
   const diff = check({ ...maps, files: changed.files, skip, mode, protectedPaths: target.protectedPaths });
   if (!diff.ok) return { ok: false, reasons: diff.reasons, bugCheck: null };
   const buildCommand = [...target.build];
-  const built = await buildRun(sandboxArgv(buildCommand, { dir, env: target.env, path: target.path }), { cwd: dir, timeoutMs: target.timeoutMs, env: { ...process.env, ...target.env, PATH: [target.path, process.env.PATH].filter(Boolean).join(path.delimiter) } });
+  const buildCall = [sandboxArgv(buildCommand, { dir, env: target.env, path: target.path }), { cwd: dir, timeoutMs: target.timeoutMs, env: { ...process.env, ...target.env, PATH: [target.path, process.env.PATH].filter(Boolean).join(path.delimiter) } }];
+  const built = await buildRun(...buildCall);
   if (built.code !== 0 || built.timedOut) return { ok: false, reasons: [`Build failed: ${built.stderr || built.stdout}`], bugCheck: null };
   const namedResult = await named({ root: dir, skip, target, times: 5 });
   if (!['passes', 'uses-expect'].includes(namedResult.verdict)) return { ok: false, reasons: [[`The test itself: ${namedResult.verdict}.`, namedResult.runs?.find((item) => item.message)?.message].filter(Boolean).join('\n')], bugCheck: null };
@@ -80,6 +82,18 @@ export async function referee({ dir, skip, target, mode, base, baseline, deps = 
     const firstSet = new Set(firstLost);
     unsteady.push(...firstLost.filter((item) => !repeated.has(item)), ...secondLost.filter((item) => !firstSet.has(item)));
     if (lost.length) return { ok: false, reasons: [`Regressions: ${lost.join(', ')}`], bugCheck: null, unsteady };
+  }
+  const inTests = (file) => file.path.startsWith(`${target.testDir}/`);
+  if (mode === 'fix') {
+    const files = changed.files.filter((file) => !inTests(file));
+    const outcome = await (deps.withoutRepair ?? withoutRepair)({
+      dir, base, files, builtFile: target.builtFile,
+      build: async () => { const result = await buildRun(...buildCall); return result.code === 0 && !result.timedOut; },
+      test: async () => (await named({ root: dir, skip, target, times: 1 })).verdict,
+    });
+    const proven = files.length > 0 && outcome === 'fails';
+    const checked = { proven, tried: 1, caught: proven ? 1 : 0, onlyThisTest: proven ? 1 : 0, suiteSize: after.passed.size, scope: 'repair', example: null, unsteady };
+    return { ok: proven, reasons: proven ? [] : [`With the repair taken out the test should fail, but it is: ${outcome}.`], bugCheck: checked, unsteady };
   }
   const builtPath = path.resolve(dir, target.builtFile);
   const readBuilt = deps.readBuilt ?? ((file) => readFile(file, 'utf8'));
