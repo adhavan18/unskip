@@ -304,3 +304,16 @@ test('says in words what sonarqube refused', () => {
   ] });
   for (const text of [markdown, html]) assert.match(text, /SonarQube refused joins: copied lines in percent 5\.0, limit 3\. Not merged\./);
 });
+
+test('a repair that was given up leaves its question, and one refusal counts once', () => {
+  const events = [
+    { type: 'ran', id: 'a', file: 'test/a.js', line: 3, title: 'left and right' },
+    { type: 'refused', id: 'a', by: 'reviewer', reasons: ['one', 'two', 'three'] },
+    { type: 'fix-ended', id: 'a', attempt: 3, status: 'completed', forPerson: 'May the test ignore the row order?' },
+    { type: 'finished', id: 'a', verdict: 'unproven', reason: 'x' },
+  ];
+  const { data, markdown, html } = buildReport({ events, target: { name: 'tiny' } });
+  assert.equal(data.refusals[0].count, 1);
+  assert.match(markdown, /May the test ignore the row order\?/);
+  assert.match(html, /May the test ignore the row order\?/);
+});

@@ -74,3 +74,14 @@ test('a wait for the provider does not keep the project locked', async () => {
     assert.deepEqual(seen, [false]);
   } finally { await fixture.cleanup(); }
 });
+
+test('a judge that asks for a command is asked again', async () => {
+  const fixture = await tinyProject();
+  const answers = [{ status: 'failed', asked: true }, { status: 'failed', asked: true }, { status: 'completed', finalText: '{"verdict":"fix"}' }];
+  try {
+    const model = tirionModel({ readDir: fixture.repo, ask: async () => answers.shift() });
+    assert.equal((await model.generate({ messages: [{ role: 'user', content: 'Judge this' }] })).content, '{"verdict":"fix"}');
+    const never = tirionModel({ readDir: fixture.repo, ask: async () => ({ status: 'failed', asked: true }) });
+    await assert.rejects(never.generate({ messages: [{ role: 'user', content: 'Judge this' }] }), /did not finish/);
+  } finally { await fixture.cleanup(); }
+});

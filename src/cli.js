@@ -126,7 +126,7 @@ export async function main(argv = process.argv.slice(2), rootDir = root) {
     model: (night) => { log = night.log; return tirionModel({ ask: askOnce, patiently, readDir: night.project.readDir, using: night.project.using }); },
     parts: {
       processes, runSkip, runSuite, history, referee, prepareReleases,
-      fix: ({ dir, id, prompt }) => fixers(() => patiently(() => askOnce({ dir, id, prompt }))),
+      fix: ({ dir, id, prompt }) => fixers(() => patiently(() => askOnce({ dir, id, prompt, binPath: target.path }))),
       patiently: online, findMerged: github.findMerged,
       gateAndMerge: (options) => gateAndMerge({ ...options, github, sonar }),
     },
