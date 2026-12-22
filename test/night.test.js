@@ -173,6 +173,31 @@ test('a test without an answer gets one more look after the product was repaired
   } finally { await fixture.cleanup(); }
 });
 
+test('a repair for sonarqube is checked by the referee and tried again when it breaks something', async () => {
+  const fixture = await tinyProject({ files: { 'test/one.js': plainTest('fails'), 'product.js': 'broken\n' } });
+  try {
+    const prompts = [];
+    let checks = 0;
+    const parts = setupParts({
+      fix: async ({ dir, prompt }) => { prompts.push(prompt); await writeFile(path.join(dir, 'product.js'), `version ${prompts.length}\n`); return { status: 'completed' }; },
+      referee: async () => { checks += 1; return checks === 2 ? { ok: false, reasons: ['broke the stream test'] } : { ok: true, reasons: [] }; },
+    });
+    const { gateAndMerge } = parts;
+    parts.gateAndMerge = async (options) => {
+      const conditions = [{ status: 'ERROR', metricKey: 'new_duplicated_lines_density' }, { status: 'OK', metricKey: 'new_security_rating' }];
+      assert.ok(await options.fixAgain({ gate: 'ERROR', conditions, issues: [] }));
+      return gateAndMerge(options);
+    };
+    const fix = JSON.stringify({ verdict: 'fix', why: 'product issue', quotes: [{ file: 'product.js', text: 'broken' }], question: '' });
+    await run(fixture, parts, () => provider([fix, fix, '{"block":false,"reasons":[]}']).model());
+    assert.equal(prompts.length, 3);
+    assert.match(prompts[1], /new_duplicated_lines_density/);
+    assert.doesNotMatch(prompts[1], /new_security_rating/);
+    assert.match(prompts[2], /broke the stream test/);
+    assert.equal(await git(fixture.repo, 'show', 'origin/main:product.js'), 'version 3');
+  } finally { await fixture.cleanup(); }
+});
+
 test('a refused revive is not tried a second time', async () => {
   const fixture = await tinyProject();
   try {

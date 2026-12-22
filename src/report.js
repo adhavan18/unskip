@@ -77,6 +77,23 @@ const REFUSALS = [
   ['Build failed', 'the project no longer built'],
 ];
 
+const GATE = {
+  new_duplicated_lines_density: 'copied lines in percent',
+  new_reliability_rating: 'reliability rating',
+  new_security_rating: 'security rating',
+  new_maintainability_rating: 'maintainability rating',
+};
+
+function sonarSaid({ issues, failed = [], gate }) {
+  const count = Array.isArray(issues) ? issues.length : issues ?? 0;
+  const parts = failed.map((text) => {
+    const [metric, ...rest] = String(text).split(' ');
+    return `${GATE[metric] ?? metric} ${rest.join(' ')}`;
+  });
+  if (count) parts.push(count === 1 ? '1 new issue' : `${count} new issues`);
+  return parts.join(', ') || `the gate said ${gate}`;
+}
+
 function refusalKind(by, reason) {
   if (by === 'reviewer') return 'the reviewer did not trust the change';
   const known = REFUSALS.find(([start]) => reason.startsWith(start));
@@ -165,7 +182,7 @@ export function facts({ events = [], target = {}, timeZone = 'UTC' } = {}) {
     const laterMerge = merged.find((item) =>
       item.id === event.id && log.indexOf(item) > log.indexOf(event));
     const title = ran.filter((item) => item.id === event.id).at(-1)?.title ?? missing;
-    return { event, title, merged: Boolean(laterMerge) };
+    return { event, title, said: sonarSaid(event), merged: Boolean(laterMerge) };
   });
   return {
     target, project: target.name ?? target.project ?? missing, timeZone, start: start ?? undefined, end: end ?? undefined,

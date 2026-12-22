@@ -168,10 +168,9 @@ export function renderHtml(data) {
       `${groupedRows(ordered.slice(6), 6)}</details>` : '';
   const wrong = [
     ...data.refusals.map((item) => `Sent back ${phrase(item.count, 'change')}: ${esc(item.reason)}.`),
-    ...data.sonarOutcomes.map(({ event, title, merged }) => {
-      const issueCount = event.issues ?? 1;
+    ...data.sonarOutcomes.map(({ title, said, merged }) => {
       const outcome = merged ? 'Fixed and merged.' : 'Not merged.';
-      return `SonarQube refused ${esc(title)}: ${phrase(issueCount, 'new issue')}. ${outcome}`;
+      return `SonarQube refused ${esc(title)}: ${esc(said)}. ${outcome}`;
     }),
     ...data.pauses.map((item) => `Paused for ${esc(item.reason)}${item.until ? ` until ${esc(item.until)}` : ''}.`),
     ...data.stops.map((item) =>

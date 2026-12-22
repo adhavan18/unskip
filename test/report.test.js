@@ -296,3 +296,11 @@ test('refusals are grouped by what a person needs to know', () => {
   assert.match(markdown, /Sent back 1 change: other tests broke\./);
   assert.doesNotMatch(markdown, /AssertionError|one, two, three/);
 });
+
+test('says in words what sonarqube refused', () => {
+  const { markdown, html } = buildReport({ events: [
+    { type: 'ran', id: 'x', title: 'joins', file: 'test/a.js', line: 1, verdict: 'fails' },
+    { type: 'sonar', id: 'x', gate: 'ERROR', issues: [], failed: ['new_duplicated_lines_density 5.0, limit 3'] },
+  ] });
+  for (const text of [markdown, html]) assert.match(text, /SonarQube refused joins: copied lines in percent 5\.0, limit 3\. Not merged\./);
+});

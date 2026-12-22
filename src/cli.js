@@ -7,7 +7,7 @@ import { run } from './exec.js';
 import { askTirion } from './fixer.js';
 import { createGitHub } from './github.js';
 import { history } from './history.js';
-import { oneAtATime } from './lock.js';
+import { atMost } from './lock.js';
 import { readLog } from './log.js';
 import { gateAndMerge } from './merger.js';
 import { runNight } from './night.js';
@@ -103,7 +103,7 @@ export async function main(argv = process.argv.slice(2), rootDir = root) {
   const ask = (options) => withPauses(() => overNetwork(() => askOnce(options), {
     failed: (result) => result.status !== 'completed', text: (result) => `${result.tail?.stderr}${result.tail?.stdout}`, log: note,
   }), { log: note });
-  const oneFixer = oneAtATime();
+  const fixers = atMost(2);
   const gh = process.env.UNSKIP_GH ?? 'gh';
   const github = createGitHub({
     allowed: [target.github],
@@ -119,7 +119,7 @@ export async function main(argv = process.argv.slice(2), rootDir = root) {
     model: (night) => { log = night.log; return tirionModel({ ask, readDir: night.project.readDir, using: night.project.using }); },
     parts: {
       processes, runSkip, runSuite, history, referee, prepareReleases,
-      fix: ({ dir, id, prompt }) => oneFixer(() => ask({ dir, id, prompt })),
+      fix: ({ dir, id, prompt }) => fixers(() => ask({ dir, id, prompt })),
       gateAndMerge: (options) => gateAndMerge({ ...options, github, sonar }),
     },
   });

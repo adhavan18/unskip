@@ -83,10 +83,9 @@ export function renderMarkdown(data) {
   const extra = ordered.length > 6 ? `<details><summary>${phrase(ordered.length - 6, 'more test')}</summary>\n\n${backRows(ordered.slice(6), 6)}\n\n</details>` : '';
   const wrong = [
     ...data.refusals.map((item) => `- Sent back ${phrase(item.count, 'change')}: ${safe(item.reason)}.`),
-    ...data.sonarOutcomes.map(({ event, title, merged }) => {
-      const issueCount = event.issues ?? 1;
+    ...data.sonarOutcomes.map(({ title, said, merged }) => {
       const outcome = merged ? 'Fixed and merged.' : 'Not merged.';
-      return `- SonarQube refused ${safe(title)}: ${phrase(issueCount, 'new issue')}. ${outcome}`;
+      return `- SonarQube refused ${safe(title)}: ${safe(said)}. ${outcome}`;
     }),
     ...data.pauses.map((item) => `- Paused for ${safe(item.reason)}${item.until ? ` until ${safe(item.until)}` : ''}.`),
     ...data.stops.map(() => '- The process stopped and resumed.'),
