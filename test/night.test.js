@@ -218,7 +218,7 @@ test('SIGTERM stops a night promptly and the following night resumes', async () 
   let child;
   try {
     child = await childRun(fixture, 'referee');
-    await until(async () => { try { return (await readFile(path.join(fixture.root, 'state/lock.json'), 'utf8')).length > 0; } catch { return false; } });
+    await until(async () => { try { return (await events(fixture)).some((item) => item.type === 'process-start'); } catch { return false; } });
     child.kill('SIGTERM');
     const exit = await Promise.race([new Promise((resolve) => child.once('exit', resolve)), delay(5000).then(() => 'timeout')]);
     assert.notEqual(exit, 'timeout');

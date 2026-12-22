@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { main, safeNightPath } from '../src/cli.js';
+import { main } from '../src/cli.js';
+import { safeNightPath } from '../src/folders.js';
 
 const target = { name: 'sample', repo: 'work/sample', base: 'main', remote: 'origin', github: 'a/b', projectKey: 'a_b', testDir: 'test', build: ['node'], builtFile: 'dist.js', command: ['node'], suite: ['test/*.js'], path: 'bin', env: {}, timeoutMs: 1000, protectedPaths: [] };
 
