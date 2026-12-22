@@ -140,6 +140,39 @@ test('what the reviewer says against a repair is given to the next attempt', asy
   } finally { await fixture.cleanup(); }
 });
 
+test('a test without an answer gets one more look after the product was repaired', async () => {
+  const fixture = await tinyProject({ files: { 'test/one.js': plainTest('fail-first'), 'test/two.js': plainTest('fail-second') } });
+  try {
+    let repaired = false;
+    let secondGaveUp;
+    const gaveUp = new Promise((resolve) => { secondGaveUp = resolve; });
+    let secondTries = 0;
+    const parts = setupParts({
+      fix: async ({ dir, prompt }) => {
+        if (prompt.includes('fail-first')) { await gaveUp; await writeFile(path.join(dir, 'product.js'), 'fixed\n'); }
+        return { status: 'completed' };
+      },
+      referee: async ({ skip }) => {
+        if (skip.title === 'fail-first' || repaired) return { ok: true, reasons: [] };
+        secondTries += 1;
+        if (secondTries === 3) setTimeout(secondGaveUp, 500);
+        return { ok: false, reasons: ['not yet'] };
+      },
+    });
+    const { gateAndMerge } = parts;
+    parts.gateAndMerge = async (options) => { const result = await gateAndMerge(options); repaired = true; return result; };
+    const fix = JSON.stringify({ verdict: 'fix', why: 'product issue', quotes: [{ file: 'test/one.js', text: 'fail-first' }], question: '' });
+    await run(fixture, parts, () => ({
+      id: 'fake', supports: ['text'],
+      generate: async ({ messages }) => ({ content: JSON.stringify(messages).includes('Look at this change') ? '{"block":false,"reasons":[]}' : fix }),
+    }));
+    const lines = await events(fixture);
+    assert.equal(lines.filter((item) => item.type === 'reopened').length, 1);
+    assert.equal(lines.filter((item) => item.type === 'merged').length, 2);
+    assert.deepEqual(lines.filter((item) => item.type === 'finished').map((item) => item.verdict), ['unproven', 'merged', 'merged']);
+  } finally { await fixture.cleanup(); }
+});
+
 test('a refused revive is not tried a second time', async () => {
   const fixture = await tinyProject();
   try {

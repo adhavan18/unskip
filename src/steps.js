@@ -8,7 +8,7 @@ import { sentence } from './history.js';
 import { linkFolders } from './project.js';
 import { commitMessage, dossierText, judgeText, pullRequestText } from './texts.js';
 import { changes, freshWorktree } from './worktree.js';
-import { enableOne } from './scout.js';
+import { enableOne, findSkips } from './scout.js';
 
 const REVIVE = new Set(['passes', 'uses-expect']);
 const short = (value, length = 6000) => String(value ?? '').slice(0, length);
@@ -22,7 +22,10 @@ export function createSteps({ project, target, log, cases, workDir, parts, dry =
     const { skip } = cases.read(id);
     const result = await project.using(() => parts.runSkip({ root: project.runDir, skip, target, times: 3 }));
     const message = short(result.runs.find((item) => item.message)?.message);
-    cases.save(id, { ran: result.verdict, verdict: result.verdict, message });
+    cases.save(id, {
+      ran: result.verdict, verdict: result.verdict, message, seen: project.current().base,
+      finished: false, reason: undefined, refusals: [], bugs: undefined, mode: undefined,
+    });
     log.write({
       type: 'ran', id, file: skip.file, line: skip.line, title: skip.title,
       verdict: result.verdict, assertions: result.runs[0]?.assertions, runs: result.runs.length,
@@ -89,7 +92,7 @@ export function createSteps({ project, target, log, cases, workDir, parts, dry =
     else if (existsSync(patch)) await gitOk(dir, 'apply', '--3way', patch);
     const file = path.join(dir, skip.file);
     const text = await readFile(file, 'utf8');
-    if (attempt === 1) await writeFile(file, enableOne(text, skip.file, skip.id));
+    if (findSkips(text, skip.file).some((item) => item.id === skip.id)) await writeFile(file, enableOne(text, skip.file, skip.id));
     log.write({ type: 'fix-started', id, mode, attempt, by: mode === 'revive' ? 'code' : 'tirion' });
     if (mode !== 'revive') {
       const answer = await parts.fix({
@@ -116,7 +119,10 @@ export function createSteps({ project, target, log, cases, workDir, parts, dry =
     const dir = treeOf(id);
     await freshWorktree({ repo: project.repo, dir, branch: `unskip/${id}`, base, within: path.join(workDir, 'wt') });
     await linkFolders({ from: project.repo, to: dir, folders: target.link });
-    if (!await gitOk(dir, 'apply', '--3way', '--index', cases.patchFile(id))) return false;
+    if (!await gitOk(dir, 'apply', '--3way', '--index', cases.patchFile(id))) {
+      await rm(cases.patchFile(id), { force: true }); // the next attempt starts from the newest code
+      return false;
+    }
     await writeFile(cases.patchFile(id), `${await git(dir, 'diff', '--cached', '--binary', base)}\n`);
     cases.save(id, { base });
     return true;
