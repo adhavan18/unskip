@@ -6,6 +6,8 @@ import { git, gitOk } from './git.js';
 import { sandboxArgv } from './sandbox.js';
 import { runSuite } from './suite.js';
 
+const FETCH_LIMIT = 5 * 60 * 1000;
+
 export async function linkFolders({ from, to, folders = [] }) {
   for (const folder of folders) {
     const place = path.join(to, folder);
@@ -41,7 +43,7 @@ function sharedLock() {
 
 // The project under repair. Two checkouts that no agent may change: `runDir` is built and
 // used to run tests, `readDir` is what the judge and the reviewer may look at.
-export function createProject({ repo, workDir, target, log, measure = runSuite }) {
+export function createProject({ repo, workDir, target, log, measure = runSuite, patiently = (step) => step() }) {
   const runDir = path.join(workDir, 'run');
   const readDir = path.join(workDir, 'read');
   const lock = sharedLock();
@@ -61,8 +63,8 @@ export function createProject({ repo, workDir, target, log, measure = runSuite }
 
   const refresh = () => lock('write')(async () => {
     await mkdir(workDir, { recursive: true });
-    const online = await gitOk(repo, 'fetch', '--quiet', target.remote, target.base);
-    if (!online) log.write({ type: 'error', step: 'fetch', message: 'Could not reach the remote. Going on with the local copy.' });
+    const fetched = await patiently(() => run(['git', 'fetch', '--quiet', target.remote, target.base], { cwd: repo, timeoutMs: FETCH_LIMIT }));
+    if (fetched.code !== 0) log.write({ type: 'error', step: 'fetch', message: 'Could not reach the remote. Going on with the local copy.' });
     const commit = await git(repo, 'rev-parse', `refs/remotes/${target.remote}/${target.base}`);
     if (state?.base === commit) return state;
     const rebuild = await productChanged(state?.base, commit);

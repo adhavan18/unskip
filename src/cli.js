@@ -25,6 +25,7 @@ import { safeNightPath } from './folders.js';
 import { tirionModel } from './tirion-model.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const NETWORK_LIMIT = 5 * 60 * 1000;
 const help = `unskip finds out what the skipped tests of a project hide.
 
   node src/cli.js run    --target alasql --night 2026-12-22 [--until 06:30]
@@ -103,26 +104,30 @@ export async function main(argv = process.argv.slice(2), rootDir = root) {
       return await askTirion({ repoGit, outDir, profile: values.profile, model: values.model, ...options, onStart: (value) => { pid = value; if (pid) processes.add(pid); } });
     } finally { if (pid) processes.remove(pid); }
   };
-  const ask = (options) => withPauses(() => overNetwork(() => askOnce(options), {
+  const streak = { count: 0 };
+  const patiently = (step) => withPauses(() => overNetwork(step, {
     failed: (result) => result.status !== 'completed', text: (result) => result.tail, log: note,
-  }), { log: note });
+  }), { log: note, streak });
   const fixers = atMost(2);
   const gh = process.env.UNSKIP_GH ?? 'gh';
+  const online = (step) => overNetwork(step, {
+    failed: (result) => result.code !== 0, text: (result) => (result.timedOut ? 'timed out' : result.stderr), log: note,
+  });
   const github = createGitHub({
     allowed: [target.github],
-    run: (argv, options) => overNetwork(() => run(argv[0] === 'gh' ? [gh, ...argv.slice(1)] : argv, options), {
-      failed: (result) => result.code !== 0, text: (result) => result.stderr, log: note,
-    }),
+    run: (argv, options) => online(() => run(argv[0] === 'gh' ? [gh, ...argv.slice(1)] : argv, { timeoutMs: NETWORK_LIMIT, ...options })),
   });
   const sonar = createSonar();
 
   await runNight({
     root: rootDir, name: values.night, target,
-    options: { only: values.only, limit: values.limit && Number(values.limit), dry: values.dry, until: nextTime(values.until) },
-    model: (night) => { log = night.log; return tirionModel({ ask, readDir: night.project.readDir, using: night.project.using }); },
+    options: { only: values.only, limit: values.limit && Number(values.limit), dry: values.dry, until: nextTime(values.until),
+      account: { profile: values.profile, model: values.model } },
+    model: (night) => { log = night.log; return tirionModel({ ask: askOnce, patiently, readDir: night.project.readDir, using: night.project.using }); },
     parts: {
       processes, runSkip, runSuite, history, referee, prepareReleases,
-      fix: ({ dir, id, prompt }) => fixers(() => ask({ dir, id, prompt })),
+      fix: ({ dir, id, prompt }) => fixers(() => patiently(() => askOnce({ dir, id, prompt }))),
+      patiently: online, findMerged: github.findMerged,
       gateAndMerge: (options) => gateAndMerge({ ...options, github, sonar }),
     },
   });

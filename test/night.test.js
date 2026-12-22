@@ -334,3 +334,36 @@ test('SIGTERM stops a night promptly and the following night resumes', async () 
     assert.equal((await events(fixture)).some((item) => item.type === 'process-start' && item.resumed), true);
   } finally { if (child && child.exitCode === null) child.kill('SIGKILL'); await fixture.cleanup(); }
 });
+
+test('a change that github merged just before a stop is known as merged', async () => {
+  const fixture = await tinyProject();
+  try {
+    let gates = 0;
+    const parts = setupParts({ gate: async () => { gates += 1; return { merged: false, reason: 'must not be asked' }; } });
+    parts.findMerged = async ({ sha }) => ({ number: 7, url: 'local', sha });
+    await run(fixture, parts);
+    const lines = await events(fixture);
+    assert.equal(gates, 0);
+    assert.equal(lines.find((item) => item.type === 'merged').number, 7);
+    assert.equal(lines.find((item) => item.type === 'finished').verdict, 'merged');
+  } finally { await fixture.cleanup(); }
+});
+
+test('a merge stays a merge when the project cannot be built after it', async () => {
+  const fixture = await tinyProject();
+  try {
+    let broken = false;
+    const parts = setupParts();
+    const { gateAndMerge } = parts;
+    parts.gateAndMerge = async (options) => {
+      const result = await gateAndMerge(options);
+      broken = true;
+      return result;
+    };
+    parts.patiently = (step) => { if (broken) throw new Error('no build today'); return step(); };
+    await run(fixture, parts);
+    const lines = await events(fixture);
+    assert.equal(lines.find((item) => item.type === 'finished').verdict, 'merged');
+    assert.match(lines.find((item) => item.step === 'refresh').message, /no build today/);
+  } finally { await fixture.cleanup(); }
+});

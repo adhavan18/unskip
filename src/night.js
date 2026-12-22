@@ -115,10 +115,10 @@ export async function runNight({ root, name, target, options = {}, parts, model 
 
   const orphans = parts.processes.stopAll();
   if (!before.length) log.write({ type: 'night-start', project: target.name });
-  log.write({ type: 'process-start', pid: process.pid, resumed: before.length > 0, done: done.size, orphans });
+  log.write({ type: 'process-start', pid: process.pid, resumed: before.length > 0, done: done.size, orphans, ...options.account });
 
   try {
-    const project = createProject({ repo: path.resolve(root, target.repo), workDir, target, log, measure: parts.runSuite });
+    const project = createProject({ repo: path.resolve(root, target.repo), workDir, target, log, measure: parts.runSuite, patiently: parts.patiently });
     await project.refresh();
     const ledger = createLedger({ file: path.join(root, 'state', 'ledger.json'), project, target });
     const plan = await makePlan({ file: path.join(stateDir, 'plan.json'), project, target, options, parts, log, ledger });
@@ -160,7 +160,7 @@ export async function runNight({ root, name, target, options = {}, parts, model 
         await ledger.add(skip, cases.read(id).verdict);
       } catch (error) {
         log.write({ type: 'error', id, step: 'workflow', message: String(error.message).slice(0, 2000) });
-        cases.save(id, { verdict: 'unproven', reason: 'Something broke in our own work. It is tried again next night.' });
+        if (!cases.read(id).merged) cases.save(id, { verdict: 'unproven', reason: 'Something broke in our own work. It is tried again next night.' });
         await steps.finish({ id });
       }
     };

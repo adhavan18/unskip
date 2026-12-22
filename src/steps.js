@@ -256,8 +256,21 @@ export function createSteps({ project, target, log, cases, workDir, parts, dry =
     return sha;
   }
 
+  async function settle(id, { number, url, sha }) {
+    log.write({ type: 'merged', id, number, url, sha, mode: cases.read(id).mode });
+    cases.save(id, { merged: true, verdict: 'merged', reason: undefined });
+    try { await project.refresh(); } catch (error) {
+      // The merge stands. The next refresh starts from the same place and tries again.
+      log.write({ type: 'error', id, step: 'refresh', message: short(error.message, 2000) });
+    }
+  }
+
   const merge = ({ id }) => parts.oneMerge(async () => {
-    if (cases.read(id).merged) return { next: 'finish' };
+    const { merged, sha } = cases.read(id);
+    if (merged) return { next: 'finish' };
+    // GitHub may have merged it just before we were stopped. Look before the change is moved.
+    const landed = sha && await parts.findMerged?.({ repo: target.github, branch: `unskip/${id}`, sha });
+    if (landed) { await settle(id, { ...landed, sha }); return { next: 'finish' }; }
     if (!await catchUp(id)) { cases.save(id, { verdict: 'unproven' }); return { next: 'finish' }; }
     const item = cases.read(id);
     const result = await parts.gateAndMerge({
@@ -273,11 +286,8 @@ export function createSteps({ project, target, log, cases, workDir, parts, dry =
         if (type !== 'merged') log.write({ type, id, ...details });
       },
     });
-    if (result.merged) {
-      log.write({ type: 'merged', id, number: result.number, url: result.url, sha: result.sha, mode: item.mode });
-      cases.save(id, { merged: true, verdict: 'merged', reason: undefined });
-      await project.refresh();
-    } else cases.save(id, { verdict: 'unproven', reason: result.reason });
+    if (result.merged) await settle(id, result);
+    else cases.save(id, { verdict: 'unproven', reason: result.reason });
     return { next: 'finish' };
   });
 

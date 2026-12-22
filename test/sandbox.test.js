@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { sandboxArgv } from '../src/sandbox.js';
 
@@ -28,4 +30,16 @@ test('sandboxArgv forwards target environment and PATH and applies writable bind
   assert.ok(argv.includes('TARGET_FLAG') && argv.includes('yes'));
   assert.ok(tempBindIndex > tmpIndex);
   assert.ok(argv.includes(preload));
+});
+
+test('code under test cannot read sign-ins and keys', async () => {
+  const home = await mkdtemp(path.join(os.tmpdir(), 'unskip-home-'));
+  try {
+    await mkdir(path.join(home, '.claude'));
+    await writeFile(path.join(home, '.claude.json'), '{}');
+    const argv = sandboxArgv(['true'], { dir: '/work', home }).join(' ');
+    assert.ok(argv.includes(`--tmpfs ${home}/.claude `));
+    assert.ok(argv.includes(`--ro-bind /dev/null ${home}/.claude.json`));
+    assert.ok(!argv.includes('.aws'));
+  } finally { await rm(home, { recursive: true, force: true }); }
 });

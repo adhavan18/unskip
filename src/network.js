@@ -1,5 +1,5 @@
 const LOOK_AGAIN = 15 * 1000;
-const BLIP = /could not resolve|network|connection|ECONN|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|TLS|unexpected EOF/i;
+const BLIP = /could not resolve|network|connection|couldn.t reach|timed out|ECONN|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|TLS|unexpected EOF/i;
 
 export async function isOnline() {
   try {
