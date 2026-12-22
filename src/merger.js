@@ -1,3 +1,6 @@
+const TWINS = 6;
+const TWIN_WAIT = 2 * 60 * 1000;
+
 export async function gateAndMerge({ change, sonar, github, fixAgain, recheck, maxRounds = 2, log = () => {} }) {
   const rounds = [];
   const mergedPr = await github.findMerged({ repo: change.repo, branch: change.branch, sha: change.sha });
@@ -17,14 +20,26 @@ export async function gateAndMerge({ change, sonar, github, fixAgain, recheck, m
   }
   log('pull-request', { number: pr.number, url: pr.url });
   let sha = change.sha;
-  if (change.renew) {
-    sha = await change.renew();
-    await github.push({ dir: change.dir, branch: change.branch, remote: change.remote });
-  }
+  // In a fork SonarQube scans on every push the commit that was there before it. So the change is pushed
+  // again as a twin: another commit with exactly the same files. The scan of one counts for the other.
+  const scan = async () => {
+    const where = { projectKey: change.projectKey, pr: pr.number };
+    if (!change.twin) return sonar.pullRequestResult({ ...where, sha });
+    const same = [sha];
+    let result = { gate: 'TIMEOUT' };
+    for (let turn = 0; turn < TWINS && result.gate === 'TIMEOUT'; turn += 1) {
+      await sonar.knows(where);
+      sha = await change.twin();
+      same.push(sha);
+      await github.push({ dir: change.dir, branch: change.branch, remote: change.remote });
+      result = await sonar.pullRequestResult({ ...where, sha: same, timeoutMs: TWIN_WAIT });
+    }
+    return result;
+  };
   for (let round = 0; round <= maxRounds; round += 1) {
     if (round > 0) await github.push({ dir: change.dir, branch: change.branch, remote: change.remote });
-    const result = await sonar.pullRequestResult({ projectKey: change.projectKey, pr: pr.number, sha });
-    const roundResult = { sha, gate: result.gate, issues: result.issues ?? [] };
+    const result = await scan();
+    const roundResult = { sha, ...(result.sha && result.sha !== sha ? { scanned: result.sha } : {}), gate: result.gate, issues: result.issues ?? [] };
     rounds.push(roundResult);
     log('sonar', { number: pr.number, ...roundResult });
     if (result.gate === 'TIMEOUT' || result.gate === 'NONE') {

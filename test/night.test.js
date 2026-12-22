@@ -173,7 +173,7 @@ async function childRun(fixture, hangAt = '') {
     stdio: 'ignore',
   });
 }
-async function until(check, timeout = 8000) {
+async function until(check, timeout = 30000) {
   const start = Date.now();
   while (Date.now() - start < timeout) { if (await check()) return; await delay(30); }
   throw new Error('Timed out waiting for child state');

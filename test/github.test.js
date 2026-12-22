@@ -6,7 +6,9 @@ test('push uses force-with-lease and refuses protected branches', async () => {
   const calls = [];
   const github = createGitHub({ allowed: ['o/r'], run: async (argv) => { calls.push(argv); return { code: 0, stdout: '', stderr: '' }; } });
   await github.push({ dir: '/work', branch: 'work', remote: 'origin' });
-  assert.ok(calls[0].includes('--force-with-lease'));
+  assert.deepEqual(calls.map((argv) => argv[1]), ['fetch', 'push']);
+  assert.ok(calls[0].includes('--prune'));
+  assert.ok(calls[1].includes('--force-with-lease'));
   await assert.rejects(github.push({ dir: '/work', branch: 'main' }), /protected/);
 });
 
