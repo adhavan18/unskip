@@ -57,3 +57,20 @@ test('tirion model refuses and restores a read-only checkout changed by an agent
     await fixture.cleanup();
   }
 });
+
+test('a wait for the provider does not keep the project locked', async () => {
+  const fixture = await tinyProject();
+  let locked = false;
+  const seen = [];
+  const answers = [{ status: 'failed' }, { status: 'completed', finalText: '{}' }];
+  try {
+    const model = tirionModel({
+      readDir: fixture.repo,
+      ask: async () => answers.shift(),
+      using: async (fn) => { locked = true; try { return await fn(); } finally { locked = false; } },
+      patiently: async (step) => { await step(); seen.push(locked); return step(); },
+    });
+    await model.generate({ messages: [{ role: 'user', content: 'Judge this' }] });
+    assert.deepEqual(seen, [false]);
+  } finally { await fixture.cleanup(); }
+});

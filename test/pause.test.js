@@ -53,3 +53,36 @@ test('knows the words tirion uses when an allowance is used up', () => {
   assert.equal(limitFrom(used('4m 10s'), now).until, 1000 + 250 * 1000);
   assert.ok(limitFrom({ status: 'failed', tail: 'claude-plan is out of quota' }, now));
 });
+
+test('waits for every way tirion says that the claude plan cannot answer now', () => {
+  for (const tail of [
+    "Your Claude plan's limit is reached · try again once it resets", 'Your Claude plan\u2019s limit is reached',
+    'quota exhausted; resets in 3h 10m (18:00)', "Fable's weekly limit reached", '5-hour limit reached',
+    'claude-plan is at capacity · try again in a moment', "Claude Code isn't signed in",
+    "Claude Code's sign-in has expired", 'Claude Code is being updated · waiting for it.',
+  ]) assert.ok(limitFrom({ status: 'failed', tail }), tail);
+  assert.equal(limitFrom({ status: 'failed', tail: 'the limit of 12 model requests was reached' }), null);
+});
+
+test('three failed calls in a row make the crew wait, whatever the words are', async () => {
+  const streak = { count: 0 };
+  const events = [];
+  let clock = 0;
+  const options = { streak, log: (event) => events.push(event.type), now: () => clock, sleep: async (ms) => { clock += ms; } };
+  const broken = async () => ({ status: 'failed', tail: 'words nobody has seen' });
+  await withPauses(broken, options);
+  await withPauses(broken, options);
+  assert.deepEqual(events, []);
+  let calls = 0;
+  const answer = await withPauses(async () => (++calls === 1 ? broken() : { status: 'completed' }), options);
+  assert.equal(answer.status, 'completed');
+  assert.deepEqual(events, ['paused', 'continued']);
+  assert.equal(streak.count, 0);
+});
+
+test('a call that never works is given up in the end', async () => {
+  let clock = 0;
+  const result = await withPauses(async () => ({ status: 'failed', tail: 'no' }), { streak: { count: 5 }, now: () => clock, sleep: async (ms) => { clock += ms; } });
+  assert.equal(result.status, 'failed');
+  assert.equal(clock, 8 * 15 * 60 * 1000);
+});
