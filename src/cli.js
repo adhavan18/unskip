@@ -29,11 +29,13 @@ const help = `unskip finds out what the skipped tests of a project hide.
 
   node src/cli.js run    --target alasql --night 2026-12-22 [--until 06:30]
                          [--only file:line] [--limit n] [--dry]
+                         [--profile name] [--model id]
   node src/cli.js report --target alasql --night 2026-12-22
 
 --target is a name in targets/ (targets/alasql.json is also accepted). The same command again goes
 on where a stopped night left off. --until keeps watch for newly skipped tests when the list is done
-early. --dry stops before the pull request. UNSKIP_GH may name the GitHub command line tool when it
+early. --dry stops before the pull request. --profile and --model choose
+which of Tirion's accounts and models does the work. UNSKIP_GH may name the GitHub command line tool when it
 is not called gh.`;
 
 function nextTime(text) {
@@ -62,6 +64,7 @@ export async function main(argv = process.argv.slice(2), rootDir = root) {
     options: {
       target: { type: 'string' }, night: { type: 'string' }, only: { type: 'string', multiple: true },
       limit: { type: 'string' }, dry: { type: 'boolean' }, until: { type: 'string' },
+      profile: { type: 'string', default: 'openai_codex' }, model: { type: 'string' },
     },
   });
   if (!['run', 'report'].includes(command) || !values.target) {
@@ -85,8 +88,8 @@ export async function main(argv = process.argv.slice(2), rootDir = root) {
   }
   if (command === 'report') { writeReport({ name: values.night, target, rootDir, runDir: runsDir }); return 0; }
 
-  const status = await run(['tirion', 'auth', 'status', 'openai_codex'], { cwd: rootDir, timeoutMs: 20000 });
-  if (status.code !== 0) throw new Error('Tirion is not signed in. Run: tirion auth login openai_codex');
+  const status = await run(['tirion', 'auth', 'status', values.profile], { cwd: rootDir, timeoutMs: 20000 });
+  if (status.code !== 0) throw new Error(`Tirion is not signed in. Run: tirion auth login ${values.profile}`);
 
   const repoGit = path.join(path.resolve(rootDir, target.repo), '.git');
   const processes = openProcesses(path.join(rootDir, 'state', 'processes'));
@@ -97,11 +100,11 @@ export async function main(argv = process.argv.slice(2), rootDir = root) {
   const askOnce = async (options) => {
     let pid = null;
     try {
-      return await askTirion({ repoGit, outDir, ...options, onStart: (value) => { pid = value; if (pid) processes.add(pid); } });
+      return await askTirion({ repoGit, outDir, profile: values.profile, model: values.model, ...options, onStart: (value) => { pid = value; if (pid) processes.add(pid); } });
     } finally { if (pid) processes.remove(pid); }
   };
   const ask = (options) => withPauses(() => overNetwork(() => askOnce(options), {
-    failed: (result) => result.status !== 'completed', text: (result) => `${result.tail?.stderr}${result.tail?.stdout}`, log: note,
+    failed: (result) => result.status !== 'completed', text: (result) => result.tail, log: note,
   }), { log: note });
   const fixers = atMost(2);
   const gh = process.env.UNSKIP_GH ?? 'gh';
