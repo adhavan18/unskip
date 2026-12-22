@@ -222,21 +222,27 @@ export function createSteps({ project, target, log, cases, workDir, parts, dry =
   }
 
   async function repair(id, { gate, conditions, issues }) {
-    const item = cases.read(id);
-    log.write({ type: 'fix-started', id, mode: 'sonar', attempt: 1, by: 'tirion' });
-    const answer = await parts.fix({
-      dir: treeOf(id), id: `${id}-sonar`, caseId: id,
-      prompt: `${fixPrompt({ mode: item.mode, skip: item.skip, output: '', judgement: item.why })}\n\n`
-        + `SonarQube looked at this change and answered ${gate}. Repair exactly these findings, keep the behaviour:\n`
-        + short(JSON.stringify({ conditions, issues }, null, 1)),
-    });
-    log.write({ type: 'fix-ended', id, attempt: 1, status: answer.status, ms: answer.ms });
-    await git(treeOf(id), 'add', '--all');
-    if (!await examine(id)) return null;
-    const sha = await commit(id, `sonar: ${item.skip.title}`);
-    if (sha === item.sha) return null;
-    cases.save(id, { sha });
-    return sha;
+    const { mode, skip, sha: refused, why } = cases.read(id);
+    const failed = conditions.filter((condition) => condition.status === 'ERROR');
+    const earlier = cases.read(id).refusals?.length ?? 0;
+    for (const attempt of [1, 2, 3]) {
+      log.write({ type: 'fix-started', id, mode: 'sonar', attempt, by: 'tirion' });
+      const answer = await parts.fix({
+        dir: treeOf(id), id: `${id}-sonar-${attempt}`, caseId: id,
+        prompt: `${fixPrompt({ mode, skip, output: '', judgement: why, refusals: (cases.read(id).refusals ?? []).slice(earlier) })}\n\n`
+          + `The change in this folder already works. SonarQube looked at it and answered ${gate}. Look at it with git diff ${cases.read(id).base}, `
+          + 'repair exactly these findings and keep the behaviour. Duplicated lines mean that a block was copied: share it.\n'
+          + short(JSON.stringify({ failed, issues }, null, 1)),
+      });
+      log.write({ type: 'fix-ended', id, attempt, status: answer.status, ms: answer.ms });
+      await git(treeOf(id), 'add', '--all');
+      if (!await examine(id)) continue;
+      const sha = await commit(id, `sonarqube: ${skip.title}`);
+      if (sha === refused) return null;
+      cases.save(id, { sha, reason: undefined });
+      return sha;
+    }
+    return null;
   }
 
   // The same files as a new commit, see merger.js.
