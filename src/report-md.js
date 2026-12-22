@@ -82,7 +82,7 @@ export function renderMarkdown(data) {
   const back = backRows(ordered.slice(0, 6));
   const extra = ordered.length > 6 ? `<details><summary>${phrase(ordered.length - 6, 'more test')}</summary>\n\n${backRows(ordered.slice(6), 6)}\n\n</details>` : '';
   const wrong = [
-    ...data.refusals.map((item) => `- The referee sent back ${phrase(item.count, 'change')}: ${safe(item.reason).replace(/[.!?]+$/, '')}.`),
+    ...data.refusals.map((item) => `- Sent back ${phrase(item.count, 'change')}: ${safe(item.reason)}.`),
     ...data.sonarOutcomes.map(({ event, title, merged }) => {
       const issueCount = event.issues ?? 1;
       const outcome = merged ? 'Fixed and merged.' : 'Not merged.';

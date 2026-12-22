@@ -70,6 +70,21 @@ function stopsFor(events) {
   return stops;
 }
 
+const REFUSALS = [
+  ['The test itself', 'the test still did not pass'],
+  ['Regressions', 'other tests broke'],
+  ['It noticed none', 'the test noticed none of the planted bugs'],
+  ['Build failed', 'the project no longer built'],
+];
+
+function refusalKind(by, reason) {
+  if (by === 'reviewer') return 'the reviewer did not trust the change';
+  const known = REFUSALS.find(([start]) => reason.startsWith(start));
+  if (known) return known[1];
+  const line = reason.split('\n')[0].trim().slice(0, 160);
+  return line.endsWith('.') ? line.slice(0, -1) : line;
+}
+
 export function facts({ events = [], target = {}, timeZone = 'UTC' } = {}) {
   const log = Array.isArray(events) ? events : [];
   const merged = pick(log, 'merged'); const ran = pick(log, 'ran');
@@ -123,7 +138,8 @@ export function facts({ events = [], target = {}, timeZone = 'UTC' } = {}) {
   const refusalGroups = new Map();
   for (const refusal of pick(log, 'refused')) {
     for (const reason of refusal.reasons ?? [missing]) {
-      refusalGroups.set(reason, (refusalGroups.get(reason) ?? 0) + 1);
+      const kind = refusalKind(refusal.by, String(reason));
+      refusalGroups.set(kind, (refusalGroups.get(kind) ?? 0) + 1);
     }
   }
   const first = tests.find((item) => item.example && item.check?.onlyThisTest > 0);
@@ -156,7 +172,7 @@ export function facts({ events = [], target = {}, timeZone = 'UTC' } = {}) {
     startTime: time(startMs, timeZone), endTime: time(endMs, timeZone), date: dateWords(startMs, timeZone),
     awake: length(span === undefined ? undefined : Math.max(0, span - pauseMs - stopMs)), stops, pauses, merged: enrichedTests,
     revived: tests.filter((item) => item.revived), fixes: tests.filter((item) => item.realFix), decisions,
-    left, allSonarPassed, refusals: [...refusalGroups].map(([reason, count]) => ({ reason, count })), sonarFailures,
+    left, allSonarPassed, refusals: [...refusalGroups].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count), sonarFailures,
     errors: pick(log, 'error'), firstExample: first?.example,
     otherTests: suiteCheck?.suiteSize, alone,
     commit: start?.commit ?? missing, modelAnswers: modelCallEvents.length

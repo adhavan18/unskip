@@ -284,3 +284,15 @@ test('reports repairs, built parser examples, readable decisions, and capped ver
   assert.ok(reason.length <= 160);
   assert.doesNotMatch(reason, /\\s$/);
 });
+
+test('refusals are grouped by what a person needs to know', () => {
+  const refused = (by, reason) => ({ type: 'refused', id: 'x', by, reasons: [reason] });
+  const { markdown } = buildReport({ events: [
+    refused('referee', 'The test itself: fails.\nAssertionError: a'), refused('referee', 'The test itself: fails.\nTypeError: b'),
+    refused('reviewer', 'only works for this one test'), refused('referee', 'Regressions: one, two, three'),
+  ] });
+  assert.match(markdown, /Sent back 2 changes: the test still did not pass\./);
+  assert.match(markdown, /Sent back 1 change: the reviewer did not trust the change\./);
+  assert.match(markdown, /Sent back 1 change: other tests broke\./);
+  assert.doesNotMatch(markdown, /AssertionError|one, two, three/);
+});
