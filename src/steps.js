@@ -168,18 +168,22 @@ export function createSteps({ project, target, log, cases, workDir, parts, dry =
     return git(dir, 'rev-parse', 'HEAD');
   }
 
-  async function accept({ id, answer }) {
+  async function accept({ id, answer, attempt }) {
     let review;
     try { review = readAnswer(String(answer ?? ''), { type: 'object', required: ['block', 'reasons'] }); }
     catch { review = { block: true, reasons: ['The reviewer gave no usable answer.'] }; }
     log.write({ type: 'reviewed', id, ok: !review.block, reasons: review.reasons, modelCalls: 1 });
     if (review.block) {
       log.write({ type: 'refused', id, by: 'reviewer', reasons: review.reasons });
-      cases.save(id, { verdict: 'unproven', reason: `The reviewer said no: ${review.reasons[0] ?? 'no reason given'}` });
+      const { mode, refusals = [] } = cases.read(id);
+      const reasons = review.reasons.map((reason) => `The reviewer said no: ${short(reason, 1500)}`);
+      cases.save(id, { refusals: [...refusals, ...reasons], reason: reasons[0] ?? 'The reviewer said no.' });
+      if (attempt < 3 && mode !== 'revive') return { next: 'again' };
+      cases.save(id, { verdict: 'unproven' });
       return { next: 'finish' };
     }
     const sha = await commit(id, commitMessage(cases.read(id)));
-    cases.save(id, { verdict: dry ? 'ready' : 'approved', sha });
+    cases.save(id, { verdict: dry ? 'ready' : 'approved', reason: undefined, sha });
     return { next: dry ? 'finish' : 'merge' };
   }
 

@@ -120,6 +120,26 @@ test('fixer refusal is carried into the retry and bounded at two attempts', asyn
   } finally { await fixture.cleanup(); }
 });
 
+test('what the reviewer says against a repair is given to the next attempt', async () => {
+  const fixture = await tinyProject({ files: { 'test/one.js': plainTest('fails') } });
+  try {
+    const prompts = [];
+    let reviews = 0;
+    const fix = JSON.stringify({ verdict: 'fix', why: 'product issue', quotes: [{ file: 'test/one.js', text: "test.skip('fails'" }], question: '' });
+    await run(fixture, setupParts({ fix: async ({ prompt }) => { prompts.push(prompt); return { status: 'completed' }; } }), () => ({
+      id: 'fake', supports: ['text'],
+      generate: async ({ messages }) => {
+        if (!JSON.stringify(messages).includes('Look at this change')) return { content: fix };
+        reviews += 1;
+        return { content: JSON.stringify({ block: reviews === 1, reasons: reviews === 1 ? ['works for this one test only'] : [] }) };
+      },
+    }));
+    assert.equal(prompts.length, 2);
+    assert.match(prompts[1], /works for this one test only/);
+    assert.equal((await events(fixture)).filter((item) => item.type === 'merged').length, 1);
+  } finally { await fixture.cleanup(); }
+});
+
 test('a refused revive is not tried a second time', async () => {
   const fixture = await tinyProject();
   try {

@@ -1,3 +1,5 @@
+import { countWords, reportHistory, shortReason, verdictHeading } from './report.js';
+
 const esc = (value) => String(value ?? 'not recorded').replace(/[&<>"']/g, (char) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[char]);
@@ -14,24 +16,17 @@ const link = (url, label) => href(url) ? `<a href="${esc(href(url))}">${esc(labe
 const location = (run) => run?.file ? `${run.file}${run.line === undefined ? '' : `:${run.line}`}` : 'not recorded';
 const name = (item) => item.run?.title ?? 'not recorded';
 const number = (value) => typeof value === 'number' ? new Intl.NumberFormat('en-US').format(value) : value;
+const phrase = (count, singular, plural = `${singular}s`) => countWords(number(count), singular, plural);
 const proof = (item) => {
   const history = item.history;
-  const historyText = history?.sentence ? ` ${esc(history.sentence)}` : '';
+  const historySentence = reportHistory(history);
+  const historyText = historySentence ? ` ${esc(historySentence)}` : '';
   const reach = item.check?.reach > 0 ? ` Runs ${number(item.check.reach)} lines that no other test runs.` : '';
-  const offSince = history?.offSince
-    ? ` Off since ${new Intl.DateTimeFormat('en', {
-      month: 'long', year: 'numeric', timeZone: 'UTC',
-    }).format(new Date(`${history.offSince}-01T00:00:00Z`))}.`
-    : '';
-  const result = item.check
-    ? `Caught ${number(item.check.caught ?? 'not recorded')} of ${number(item.check.tried ?? 'not recorded')} planted bugs.`
-    : item.realFix ? 'Real bug exposed and fixed.' : 'Caught not recorded of not recorded planted bugs.';
-  const slipped = item.check?.onlyThisTest > 0 && item.check?.suiteSize !== undefined
-    ? ` One of them slipped past the other ${number(item.check.suiteSize)} tests:` : '';
-  const suite = !slipped && item.example
-    ? ` ${item.check?.suiteSize === undefined ? 'The rest of the suite stayed green.' : `${number(item.check.suiteSize)} other tests stayed green.`}`
-    : '';
-  return `${result}${slipped}${historyText}${reach}${offSince}${suite}`;
+  const result = item.check?.onlyThisTest > 0
+    ? `Noticed ${number(item.check.caught)} of ${number(item.check.tried ?? 'not recorded')} planted bugs, and no other test noticed it.`
+    : item.check ? `Noticed ${number(item.check.caught ?? 'not recorded')} of ${number(item.check.tried ?? 'not recorded')} planted bugs.`
+      : item.realFix ? 'The product bug was repaired.' : 'Bug check not recorded.';
+  return [result, reach.trim(), historyText.trim()].filter(Boolean).map(esc).join('<br>');
 };
 const clock = (ms, zone) => ms === undefined ? 'not recorded' : new Intl.DateTimeFormat('en', {
   timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -112,21 +107,21 @@ function timeline(data) {
 export function renderHtml(data) {
   const title = `${data.project} - night shift report`;
   const count = number(data.merged.length);
-  const realFixes = data.fixCount ? ` ${number(data.fixCount)} of them exposed a real bug, now fixed.` : '';
+  const realFixes = data.fixCount ? ` ${phrase(data.fixCount, 'of them after a repair', 'of them after repairs')}.` : '';
   const uniqueCatches = data.uniqueCatchCount
-    ? ` ${number(data.uniqueCatchCount)} of them catch planted bugs that no other test notices.` : '';
+    ? ` ${phrase(data.uniqueCatchCount, 'of them catches', 'of them catch')} planted bugs that no other test notices.` : '';
   const headline = count
-    ? `${count} test${count === 1 ? ' is' : 's are'} back at work.${realFixes || uniqueCatches}`
+    ? `${phrase(data.merged.length, 'test is', 'tests are')} back at work.${realFixes || uniqueCatches}`
     : `Nothing was merged tonight.${data.commonVerdict ? ` Most finished tests were ${data.commonVerdict.replaceAll('-', ' ')}.` : ''}`;
-  const alone = data.alone ? `<p>${number(data.alone)} of them guard code that no other test runs.</p>` : '';
+  const alone = data.alone ? `<p>${phrase(data.alone, 'of them guards', 'of them guard')} code that no other test runs.</p>` : '';
   const callItems = data.decisions.map((item, index) => {
     const quote = item.event.quote ? ` “${esc(item.event.quote)}”` : '';
     const pr = item.kind === 'pull-request'
       ? ` ${link(item.event.url, `PR ${item.event.number ?? 'not recorded'}`)}` : '';
     const answers = item.kind === 'contested' && Array.isArray(item.event.answers)
       ? item.event.answers.map((answer) => `<br>${esc(answer)}`).join('') : '';
-    return `<li><strong>${esc(item.question)}</strong><br>` +
-      `<span class="small">${esc(name(item))} · ${esc(location(item.run))}</span>` + answers +
+    return `<li><strong>${esc(name(item))} · ${esc(location(item.run))}</strong><br>` +
+      `${esc(item.question)}` + answers +
       (quote ? `<br><code>${esc(item.event.quote)}</code>` : '') + `${pr ? `<br>${pr}` : ''}</li>`;
   });
   const calls = callItems.length
@@ -143,8 +138,10 @@ export function renderHtml(data) {
   const ordered = [...data.merged].sort((a, b) => strength(b) - strength(a));
   const shownDiffs = new Set();
   const row = (item, index) => {
-    const exampleLocation = `${item.example?.file ?? item.run?.file ?? 'not recorded'}:${item.example?.line ?? item.run?.line ?? 'not recorded'}`;
-    const showDiff = Boolean(item.example) && index < 3 && !shownDiffs.has(exampleLocation);
+    const exampleLocation = Boolean(item.example?.file) && item.example.file === data.target?.builtFile
+      ? 'in the built parser' : `${item.example?.file ?? item.run?.file ?? 'not recorded'}:${item.example?.line ?? item.run?.line ?? 'not recorded'}`;
+    const shortBuiltLine = Boolean(item.example?.file) && item.example.file === data.target?.builtFile && Math.min(String(item.example?.before ?? '').trim().length, String(item.example?.after ?? '').trim().length) < 25;
+    const showDiff = Boolean(item.example) && !shortBuiltLine && index < 3 && !shownDiffs.has(exampleLocation);
     if (showDiff) shownDiffs.add(exampleLocation);
     const example = showDiff
       ? `<p class="small">${esc(exampleLocation)}</p>` +
@@ -152,10 +149,10 @@ export function renderHtml(data) {
       : '';
     const pr = link(item.pr?.url, `PR ${item.pr?.number ?? 'not recorded'}`);
     const reason = item.realFix
-      ? `<br>What was wrong: ${esc(item.judged?.why ?? 'not recorded')}` : '';
+      ? `<br>${esc(item.judged?.why ?? 'The judge found a product bug.')}` : '';
     const line = item.run?.line === undefined ? '' : `line ${number(item.run.line)}`;
     return `<li><strong>${esc(name(item))}</strong> · ${esc(line)} · ${pr}` +
-      `<br>${esc(proof(item))}${item.example ? ` ${esc(exampleLocation)}` : ''}${example}${reason}</li>`;
+      `<br>${proof(item)}${item.example ? `<br>${esc(exampleLocation)}` : ''}${example}${reason}</li>`;
   };
   const groupedRows = (items, offset = 0) => {
     const groups = new Map();
@@ -167,15 +164,14 @@ export function renderHtml(data) {
   };
   const back = groupedRows(ordered.slice(0, 6));
   const extra = ordered.length > 6
-    ? `<details><summary>${ordered.length - 6} more tests</summary>` +
+    ? `<details><summary>${phrase(ordered.length - 6, 'more test')}</summary>` +
       `${groupedRows(ordered.slice(6), 6)}</details>` : '';
   const wrong = [
-    ...data.refusals.map((item) => `Changes refused for ${esc(item.reason)} (${item.count}).`),
+    ...data.refusals.map((item) => `The referee sent back ${phrase(item.count, 'change')}: ${esc(item.reason).replace(/[.!?]+$/, '')}.`),
     ...data.sonarOutcomes.map(({ event, title, merged }) => {
       const issueCount = event.issues ?? 1;
       const outcome = merged ? 'Fixed and merged.' : 'Not merged.';
-      return `SonarQube refused ${esc(title)}: ${esc(issueCount)} new ` +
-        `issue${issueCount === 1 ? '' : 's'}. ${outcome}`;
+      return `SonarQube refused ${esc(title)}: ${phrase(issueCount, 'new issue')}. ${outcome}`;
     }),
     ...data.pauses.map((item) => `Paused for ${esc(item.reason)}${item.until ? ` until ${esc(item.until)}` : ''}.`),
     ...data.stops.map((item) =>
@@ -184,14 +180,14 @@ export function renderHtml(data) {
     ...data.errors.map((item) => `Error during ${esc(item.step)} with ${esc(item.message)}.`),
   ];
   const left = data.left.map((row) => {
-    const items = row.items.map((item) => {
-    const run = data.events.filter((entry) => entry.type === 'ran' && entry.id === item.id).at(-1);
-      const reason = item.verdict === 'contested' ? 'The judge read it in two ways' : item.reason ?? 'not recorded';
+    const shown = row.items.slice(0, 5);
+    const items = shown.map((item) => {
+      const run = data.events.filter((entry) => entry.type === 'ran' && entry.id === item.id).at(-1);
       return `<li>${esc(run?.title ?? 'not recorded')} · ${esc(location(run))}: ` +
-        `${esc(reason)}</li>`;
-    }).join('');
-    return `<details><summary>${esc(row.verdict)} · ${row.items.length} · ` +
-      `${esc(row.explanation)}</summary><ul>${items}</ul></details>`;
+        `${esc(shortReason(item.reason ?? (item.verdict === 'contested' ? 'The judges read it in two ways.' : 'Not enough proof yet.')))}</li>`;
+    });
+    if (row.items.length > 8) items.push(`<li>and ${phrase(row.items.length - 5, 'more', 'more')} in the log</li>`);
+    return `<h3>${esc(verdictHeading(row.verdict))}</h3><ul>${items.join('')}</ul>`;
   }).join('');
   return `<!doctype html>
 <html lang="en">
@@ -246,8 +242,8 @@ summary { cursor: pointer; }
   ${left || '<p>Nothing recorded.</p>'}
   <h2>Small print</h2>
   <p class="small">Started ${esc(data.startTime)} · ended ${esc(data.endTime)} · awake ${esc(data.awake)} ·
-    stops ${data.stops.length} · commit ${esc(data.commit)} · model answers used ${data.modelAnswers}.
-    ${data.tirionChanges ? ` Tirion wrote ${number(data.tirionChanges)} changes.` : ''}
+    stops ${data.stops.length} · commit ${esc(data.commit)} · ${typeof data.modelAnswers === 'number' ? `${phrase(data.modelAnswers, 'model answer')} used.` : `Model answers used ${data.modelAnswers}.`}
+    ${data.tirionChanges ? ` Tirion wrote ${phrase(data.tirionChanges, 'change')}.` : ''}
     ${data.watch ? ` Kept watch from ${esc(data.watch.from)} to ${esc(data.watch.to)}, looked ${number(data.watch.looks)} times.` : ''}</p>
 </main>
 </body>

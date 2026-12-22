@@ -60,12 +60,12 @@ test('full report shows timing, stop, pause, refusal, sonar history, decisions a
   assert.match(report.html, /- return false;\n\+ return true;/);
   assert.match(report.html, /Check the expected value/);
   assert.match(report.html, /SonarQube refused restored test: 2 new issues\. Fixed and merged\./);
-  assert.match(report.html, /One of them slipped past the other 4 tests:/);
+  assert.match(report.html, /Noticed 3 of 8 planted bugs, and no other test noticed it\./);
   assert.match(report.html, /href="https:\/\/github\.com\/org\/repo\/pull\/9"/);
   assert.doesNotMatch(report.html, /href="https:\/\/example/);
   assert.match(report.markdown, /1 test is back at work/);
   assert.match(report.markdown, /SonarQube refused restored test/);
-  assert.match(report.markdown, /Caught 3 of 8 planted bugs/);
+  assert.match(report.markdown, /Noticed 3 of 8 planted bugs, and no other test noticed it\./);
 });
 
 test('headlines distinguish real fixes, unique catches, suite size, and model calls', () => {
@@ -80,7 +80,7 @@ test('headlines distinguish real fixes, unique catches, suite size, and model ca
     { type: 'reviewed', id: 'one', modelCalls: 3 },
   ] });
   assert.match(planted.html, /2 tests are back at work\. 2 of them catch planted bugs that no other test notices\./);
-  assert.match(planted.html, /One of them slipped past the other 48 tests:/);
+  assert.match(planted.html, /Noticed 5 of not recorded planted bugs, and no other test noticed it\./);
   assert.equal(planted.data.modelAnswers, 5);
   assert.match(planted.html, /title one/);
   assert.doesNotMatch(planted.html, /one:/);
@@ -89,7 +89,7 @@ test('headlines distinguish real fixes, unique catches, suite size, and model ca
     { type: 'merged', id: 'fix', mode: 'fix' },
     { type: 'bug-check', id: 'fix', onlyThisTest: 9 },
   ] });
-  assert.match(fixed.markdown, /1 test is back at work\. 1 of them exposed a real bug, now fixed\./);
+  assert.match(fixed.markdown, /1 test is back at work\. 1 of them after a repair\./);
   assert.equal(fixed.data.modelAnswers, 'not recorded');
 });
 
@@ -106,7 +106,7 @@ test('decisions use the last hyphenated verdict and history is included in proof
   assert.equal(report.data.decisions.length, 1);
   assert.equal(report.data.decisions[0].question, 'Build it?');
   assert.match(report.markdown, /Feature test \(line 8\)/);
-  assert.match(report.markdown, /This was disabled for years\. Off since October 2016\./);
+  assert.match(report.markdown, /This was disabled for years\./);
   assert.match(report.html, /Build it\?/);
 });
 
@@ -128,13 +128,13 @@ test('report corrections preserve quotes, format proof, and limit repeated diffs
   );
   const report = buildReport({ events });
   assert.match(report.html, /5 of them catch planted bugs that no other test notices\./);
-  assert.match(report.html, /Caught 3 of 8 planted bugs\. One of them slipped past the other 3,323 tests: src\/changed-0\.js:12/);
+  assert.match(report.html, /Noticed 3 of 8 planted bugs, and no other test noticed it\./);
   assert.equal((report.html.match(/- before\(\);\n\+ after\(\);/g) ?? []).length, 2);
   assert.match(report.html, /src\/changed-2\.js:12<\/p><pre><code>- before\(\);\n\+ after\(\);/);
   assert.doesNotMatch(report.html, /src\/changed-3\.js:12<\/p><pre><code>/);
-  assert.match(report.html, /<strong>Check this\?<\/strong><br><span class="small">Decision test · decision.test.js:9<\/span><br><code>\[1,2\]<\/code>/);
-  assert.match(report.markdown, /\*\*Check this\?\*\*[\s\S]*`\[1,2\]`/);
-  assert.match(report.markdown, /Caught 3 of 8 planted bugs\. One of them slipped past the other 3,323 tests: src\/changed-0\.js:12/);
+  assert.match(report.html, /<strong>Decision test · decision\.test\.js:9<\/strong><br>Check this\?<br><code>\[1,2\]<\/code>/);
+  assert.match(report.markdown, /\*\*Decision test\*\*[\s\S]*Check this\?[\s\S]*`\[1,2\]`/);
+  assert.match(report.markdown, /Noticed 3 of 8 planted bugs, and no other test noticed it\./);
   assert.equal((report.markdown.match(/- before\(\);\n  \+ after\(\);/g) ?? []).length, 2);
   assert.match(report.markdown, /src\/changed-2\.js:12\n  - before\(\);\n  \+ after\(\);/);
   assert.doesNotMatch(report.markdown, /src\/changed-3\.js:12\n  - before\(\);/);
@@ -155,7 +155,7 @@ test('no merge uses the most common finished verdict and absent suite size stays
     { type: 'bug-check', id: 'x', example: { file: 'x.test.js', line: 4, before: 'a', after: 'b' } },
     { type: 'merged', id: 'x', mode: 'revive' },
   ] });
-  assert.match(example.html, /The rest of the suite stayed green/);
+  assert.match(example.html, /Noticed not recorded of not recorded planted bugs/);
 });
 
 test('contested verdicts, reach, history, model calls, Tirion changes, and watch details are reported', () => {
@@ -179,12 +179,12 @@ test('contested verdicts, reach, history, model calls, Tirion changes, and watch
   assert.equal(report.data.modelAnswers, 3);
   assert.match(report.html, /Which reading is right/);
   assert.ok(report.html.indexOf('Which reading is right') < report.html.indexOf('Review pull request 7'));
-  assert.match(report.html, /Two views · test\/x\.js:9<\/span><br>fix: reason one<br>wrong-test: reason two/);
-  assert.match(report.html, /The judge read it in two ways/);
-  assert.match(report.html, /1 of them guard code that no other test runs/);
+  assert.match(report.html, /<strong>Two views · test\/x\.js:9<\/strong><br>Which reading is right\?<br>fix: reason one<br>wrong-test: reason two/);
+  assert.match(report.html, /The judges read it in two ways/);
+  assert.match(report.html, /1 of them guards code that no other test runs/);
   assert.match(report.html, /Disabled after a regression/);
   assert.match(report.html, /Runs 4 lines that no other test runs/);
-  assert.match(report.html, /Tirion wrote 1 changes/);
+  assert.match(report.html, /Tirion wrote 1 change/);
   assert.match(report.html, /Kept watch from 04:10 to 06:30, looked 2 times/);
   assert.doesNotMatch(report.html, /gone/);
   assert.match(report.markdown, /fix: reason one[\s\S]*wrong-test: reason two/);
@@ -250,4 +250,37 @@ test('one merge uses singular language and logs without night-end use last event
   assert.match(report.markdown, /one test \(line 3\)/);
   assert.equal(report.data.endTime, '01:00');
   assert.equal(report.data.awake, '1 h 0 min');
+});
+
+test('reports repairs, built parser examples, readable decisions, and capped verdict groups', () => {
+  const events = [
+    { type: 'ran', id: 'revive', file: 'test/revive.js', line: 2, title: 'Restored test' },
+    { type: 'merged', id: 'revive', mode: 'revive' },
+    { type: 'ran', id: 'fix', file: 'test/fix.js', line: 4, title: 'Repaired test' },
+    { type: 'judged', id: 'fix', verdict: 'fix', why: 'The parser returned the wrong value.' },
+    { type: 'bug-check', id: 'fix', caught: 1, tried: 1, onlyThisTest: 1,
+      example: { file: 'dist/parser.js', line: 8, before: 'return 2;', after: 'return 1;' } },
+    { type: 'merged', id: 'fix', mode: 'fix' },
+    { type: 'ran', id: 'choice', file: 'test/choice.js', line: 6, title: 'Review join expectation' },
+    { type: 'judged', id: 'choice', verdict: 'contested', question: 'Should this expectation change?',
+      answers: ['wrong-test: the feature is unsupported.', 'unproven: the quote is not in the test.'], quote: 'a `quoted` line' },
+    ...Array.from({ length: 9 }, (_, index) => [
+      { type: 'ran', id: `off-${index}`, file: 'test/off.js', line: index + 10, title: `Off test ${index}` },
+      { type: 'finished', id: `off-${index}`, verdict: 'unproven', reason: 'A long reason '.repeat(20) },
+    ]).flat(),
+    { type: 'finished', id: 'wrong', verdict: 'wrong-test', reason: 'Expected behavior does not match the contract.' },
+  ];
+  const report = buildReport({ target: { builtFile: 'dist/parser.js' }, events });
+  assert.match(report.markdown, /2 tests are back at work\. 1 of them after a repair\./);
+  assert.ok(report.markdown.indexOf('Repaired test') < report.markdown.indexOf('Restored test'));
+  assert.match(report.markdown, /in the built parser/);
+  assert.doesNotMatch(report.markdown, /return 2;/);
+  assert.match(report.markdown, /``a `quoted` line``/);
+  assert.match(report.markdown, /### Not enough proof[\s\S]*and 4 more in the log/);
+  assert.match(report.html, /<h3>The test itself looks wrong<\/h3>/);
+  assert.match(report.html, /and 4 more in the log/);
+  assert.match(report.markdown, /The parser returned the wrong value\./);
+  const reason = report.markdown.match(/Off test 0 \(test\/off\.js:10\): (.*)/)?.[1];
+  assert.ok(reason.length <= 160);
+  assert.doesNotMatch(reason, /\\s$/);
 });

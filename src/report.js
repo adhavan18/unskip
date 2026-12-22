@@ -1,5 +1,45 @@
 const missing = 'not recorded';
-const verdicts = ['hollow', 'unreachable', 'fails', 'flaky', 'whole-block', 'breaks-neighbour', 'unproven', 'unfinished', 'wrong-test', 'contested'];
+export const countWords = (count, singular, plural = `${singular}s`) => `${count} ${Number(count) === 1 ? singular : plural}`;
+export const verdictHeading = (verdict) => ({
+  unproven: 'Not enough proof',
+  'wrong-test': 'The test itself looks wrong',
+  contested: 'The judges read it in two ways',
+  hollow: 'Checks nothing',
+  unreachable: 'Cannot run here',
+  unfinished: 'Never finished',
+  fails: 'Does not pass',
+  flaky: 'Results vary',
+  'whole-block': 'Needs the whole block',
+  'breaks-neighbour': 'Breaks a neighbouring test',
+}[verdict] ?? verdict.replaceAll('-', ' '));
+export const reportHistory = (history) => {
+  if (history?.shape === 'never-passed') return 'Failed in every old release we tried.';
+  const label = (release) => {
+    if (!release?.version) return '';
+    const date = release.date ? new Date(release.date) : undefined;
+    const month = date && !Number.isNaN(date.getTime())
+      ? ` (${new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date)})` : '';
+    return `${release.version}${month}`;
+  };
+  if (history?.shape === 'always-passed' && history.since) {
+    return `Passed in every old release we tried, back to ${label(history.since)}.`;
+  }
+  if (history?.shape === 'started-passing' && history.since && history.lastBad) {
+    return `Failed in ${label(history.lastBad)}, then passed in every old release we tried from ${label(history.since)}.`;
+  }
+  if (history?.shape === 'stopped-passing' && history.lastGood && history.firstBad) {
+    return `Passed up to ${label(history.lastGood)}, then failed in every old release we tried from ${label(history.firstBad)}.`;
+  }
+  return history?.sentence;
+};
+export const shortReason = (value) => {
+  const text = String(value ?? '');
+  if (text.length <= 160) return text;
+  const prefix = text.slice(0, 159);
+  const boundary = prefix.lastIndexOf(' ');
+  return `${boundary > 0 ? prefix.slice(0, boundary) : prefix}…`;
+};
+const verdicts = ['unproven', 'wrong-test', 'contested', 'hollow', 'unreachable', 'unfinished', 'fails', 'flaky', 'whole-block', 'breaks-neighbour'];
 const passGates = new Set(['OK', 'GREEN', 'PASSED', 'PASS']);
 const rows = {
   hollow: 'Passes, but checks nothing.', unreachable: 'Can never run.', fails: 'Does not pass.', flaky: 'Results vary between runs.',
