@@ -56,7 +56,7 @@ export function renderMarkdown(data) {
       const pr = url(item.pr?.url);
       const historySentence = reportHistory(item.history);
       const history = historySentence ? ` ${safe(historySentence)}` : '';
-      const proof = item.check?.onlyThisTest > 0
+      const proof = item.check?.scope === 'repair' ? `Repaired. Without the repair this test fails, and none of the other ${number(item.check.suiteSize ?? 0)} tests noticed the bug.` : item.check?.onlyThisTest > 0
         ? `Noticed ${number(item.check.caught)} of ${number(item.check.tried ?? missing)} planted bugs, and no other test noticed it.`
         : item.check ? `Noticed ${number(item.check.caught ?? missing)} of ${number(item.check.tried ?? missing)} planted bugs.`
           : item.realFix ? 'The product bug was repaired.' : 'Bug check not recorded.';

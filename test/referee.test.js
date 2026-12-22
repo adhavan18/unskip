@@ -28,7 +28,7 @@ function stageDeps(diff = { ok: true, reasons: [] }, namedVerdict = 'passes', re
   return { calls, deps };
 }
 
-const params = { dir: '/tmp/work', skip: { file: 'test/a.js', title: 'named', parents: [] }, target: { build: ['build'], builtFile: 'dist/app.js', env: {}, timeoutMs: 10 }, mode: 'fix', base: 'abc', baseline: { passed: new Set(['test > ok']) } };
+const params = { dir: '/tmp/work', skip: { file: 'test/a.js', title: 'named', parents: [] }, target: { build: ['build'], builtFile: 'dist/app.js', env: {}, timeoutMs: 10, testDir: 'test' }, mode: 'setup', base: 'abc', baseline: { passed: new Set(['test > ok']) } };
 
 test('referee runs stages in order and returns bug-check proof', async () => {
   const { calls, deps } = stageDeps();
@@ -236,4 +236,23 @@ test('referee stops at the first failed stage', async () => {
     assert.equal(result.ok, false);
     assert.deepEqual(calls, expected);
   }
+});
+
+test('a repair is proven by taking it out again, no bug is planted', async () => {
+  const { calls, deps } = stageDeps();
+  deps.changes = async () => ({ files: [{ path: 'src/a.js' }, { path: 'test/a.js' }] });
+  let taken;
+  deps.withoutRepair = async ({ files }) => { taken = files.map((file) => file.path); return 'fails'; };
+  const good = await referee({ ...params, mode: 'fix', deps });
+  assert.equal(good.ok, true);
+  assert.deepEqual(taken, ['src/a.js']);
+  assert.equal(good.bugCheck.scope, 'repair');
+  assert.equal(calls.includes('bugCheck'), false);
+  deps.withoutRepair = async () => 'passes';
+  const useless = await referee({ ...params, mode: 'fix', deps });
+  assert.equal(useless.ok, false);
+  assert.match(useless.reasons[0], /should fail, but it is: passes/);
+  deps.changes = async () => ({ files: [{ path: 'test/a.js' }] });
+  deps.withoutRepair = async () => 'fails';
+  assert.equal((await referee({ ...params, mode: 'fix', deps })).ok, false);
 });

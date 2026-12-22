@@ -160,7 +160,7 @@ export function facts({ events = [], target = {}, timeZone = 'UTC' } = {}) {
   const watchEnd = pick(log, 'looked').at(-1);
   const lookCount = pick(log, 'looked').length;
   const tirionChanges = pick(log, 'fix-started').filter((item) => item.by === 'tirion').length;
-  const uniqueCatchCount = tests.filter((item) => item.check?.onlyThisTest > 0).length;
+  const uniqueCatchCount = tests.filter((item) => item.check?.onlyThisTest > 0 && item.check.scope !== 'repair').length;
   const sonarOutcomes = sonarFailures.map(({ event }) => {
     const laterMerge = merged.find((item) =>
       item.id === event.id && log.indexOf(item) > log.indexOf(event));

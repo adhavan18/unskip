@@ -19,12 +19,17 @@ export function judgeText({ skip, message, history, source }) {
   ].join('\n');
 }
 
+function proof(bugs) {
+  if (bugs?.scope === 'repair') return 'With the repair taken out again the test fails.';
+  return `It planted ${bugs?.tried ?? 0} bugs, of which the test noticed ${bugs?.caught ?? 0}.`;
+}
+
 export function dossierText({ skip, mode, why, bugs, diff }) {
   return [
     'Look at this change with suspicion. You may read the files in the current folder; it holds the code before the change.',
     `The change switches on the test ${JSON.stringify(skip.title)} in ${skip.file}.`,
     mode === 'revive' ? 'The product was not touched.' : `What was found to be wrong: ${why}`,
-    `The referee ran it five times, ran the whole suite, and planted ${bugs?.tried ?? 0} bugs, of which the test noticed ${bugs?.caught ?? 0}.`,
+    `The referee ran it five times and ran the whole suite. ${proof(bugs)}`,
     'Block it when the product now treats this one test as a special case, or when behaviour changes that others rely on.',
     'Do not block for style.',
     `\n${diff}`,
@@ -34,7 +39,7 @@ export function dossierText({ skip, mode, why, bugs, diff }) {
 
 export function commitMessage({ skip, mode, bugs }) {
   const verb = { revive: 'switch on', setup: 'repair and switch on', fix: 'fix what fails in' }[mode];
-  return `${verb} "${oneLine(skip.title).slice(0, 60)}"\n\n${where({ skip })}\nplanted bugs: noticed ${bugs?.caught ?? 0} of ${bugs?.tried ?? 0}`;
+  return `${verb} "${oneLine(skip.title).slice(0, 60)}"\n\n${where({ skip })}\n${proof(bugs)}`;
 }
 
 export function pullRequestText({ skip, mode, why, history, bugs, target }) {
@@ -42,7 +47,9 @@ export function pullRequestText({ skip, mode, why, history, bugs, target }) {
   const rows = [
     ['ran five times', 'passed five times'],
     ['the rest of the suite', `${bugs?.suiteSize ?? '?'} tests pass, none lost`],
-    ['bugs planted on purpose', `noticed ${bugs?.caught ?? 0} of ${bugs?.tried ?? 0}${only}`],
+    bugs?.scope === 'repair'
+      ? ['with the repair taken out again', 'this test fails. all others were green with the bug in place']
+      : ['bugs planted on purpose', `noticed ${bugs?.caught ?? 0} of ${bugs?.tried ?? 0}${only}`],
   ];
   if (bugs?.reach) rows.push(['code only this test runs', `${bugs.reach} lines`]);
   const example = bugs?.example;

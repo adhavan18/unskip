@@ -22,7 +22,7 @@ const proof = (item) => {
   const historySentence = reportHistory(history);
   const historyText = historySentence ? ` ${esc(historySentence)}` : '';
   const reach = item.check?.reach > 0 ? ` Runs ${number(item.check.reach)} lines that no other test runs.` : '';
-  const result = item.check?.onlyThisTest > 0
+  const result = item.check?.scope === 'repair' ? `Repaired. Without the repair this test fails, and none of the other ${number(item.check.suiteSize ?? 0)} tests noticed the bug.` : item.check?.onlyThisTest > 0
     ? `Noticed ${number(item.check.caught)} of ${number(item.check.tried ?? 'not recorded')} planted bugs, and no other test noticed it.`
     : item.check ? `Noticed ${number(item.check.caught ?? 'not recorded')} of ${number(item.check.tried ?? 'not recorded')} planted bugs.`
       : item.realFix ? 'The product bug was repaired.' : 'Bug check not recorded.';
