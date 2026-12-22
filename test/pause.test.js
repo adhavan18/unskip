@@ -86,3 +86,10 @@ test('a call that never works is given up in the end', async () => {
   assert.equal(result.status, 'failed');
   assert.equal(clock, 8 * 15 * 60 * 1000);
 });
+
+test('a failed call with an answer in it does not count as silence', async () => {
+  const streak = { count: 2 };
+  const result = await withPauses(async () => ({ status: 'failed', finalText: 'The test still fails.', tail: '' }), { streak, sleep: async () => assert.fail('must not wait') });
+  assert.equal(result.status, 'failed');
+  assert.equal(streak.count, 0);
+});

@@ -11,7 +11,7 @@ import { atMost } from './lock.js';
 import { readLog } from './log.js';
 import { gateAndMerge } from './merger.js';
 import { runNight } from './night.js';
-import { withPauses } from './pause.js';
+import { answered, withPauses } from './pause.js';
 import { openProcesses } from './processes.js';
 import { referee } from './referee.js';
 import { prepareReleases } from './releases.js';
@@ -106,7 +106,7 @@ export async function main(argv = process.argv.slice(2), rootDir = root) {
   };
   const streak = { count: 0 };
   const patiently = (step) => withPauses(() => overNetwork(step, {
-    failed: (result) => result.status !== 'completed', text: (result) => result.tail, log: note,
+    failed: (result) => !answered(result), text: (result) => result.tail, log: note,
   }), { log: note, streak });
   const fixers = atMost(2);
   const gh = process.env.UNSKIP_GH ?? 'gh';
