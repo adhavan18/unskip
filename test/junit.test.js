@@ -31,3 +31,21 @@ test('readCases decodes entities, CDATA and multiline failure text and rejects t
   assert.deepEqual(readCases(xml), [{ file: 'file.js', line: 7, parents: ['outer & more', 'inner'], title: 'bad "case"', status: 'failed', message: 'first line\nsecond <line>', ms: 25 }]);
   assert.throws(() => readCases(xml.slice(0, -12)), /cut off/i);
 });
+
+test('readCases scans quoted attributes containing greater-than characters', () => {
+  assert.deepEqual(readCases('<testsuites><testcase name="a > b" file="x&amp;y.js"/></testsuites>'), [{
+    file: 'x&y.js', line: 0, parents: [], title: 'a > b', status: 'passed', message: '', ms: 0,
+  }]);
+});
+
+test('readCases handles large unterminated attributes and repeated less-than signs quickly', () => {
+  const start = performance.now();
+  assert.deepEqual(readCases(`<testsuites><testcase name="${'a'.repeat(200_000)}</testsuites>`), []);
+  assert.deepEqual(readCases(`<testsuites>${'<'.repeat(200_000)}</testsuites>`), []);
+  assert.ok(performance.now() - start < 1000);
+});
+
+test('readCases decodes entity text once', () => {
+  const cases = readCases('<testsuites><testcase name="x"><failure>&amp;lt;</failure></testcase></testsuites>');
+  assert.equal(cases[0].message, '&lt;');
+});

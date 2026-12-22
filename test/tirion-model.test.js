@@ -1,40 +1,59 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, readFile, rm, writeFile, chmod } from 'node:fs/promises';
-import os from 'node:os';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { tirionModel } from '../src/tirion-model.js';
-import { createOmega, agentStep, defineWorkflow, inputStep, workflowEdge } from '@future-agi/omega-core';
+import { tinyProject } from './helpers/tiny-project.js';
 
-test('Tirion provider runs through Omega agentStep with text content and ModelUsage', async () => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'tirion-model-'));
+test('tirion model retries once when the provider answer is not JSON', async () => {
+  const fixture = await tinyProject();
+  const readDir = fixture.repo;
+  const answers = ['not JSON', '{"verdict":"unproven"}'];
+  const prompts = [];
+  const model = tirionModel({ readDir, ask: async (request) => {
+    prompts.push(request);
+    return { status: 'completed', finalText: answers.shift(), usage: { input_tokens: 3, output_tokens: 2 } };
+  } });
   try {
-    const dir = path.join(root, 'work');
-    const out = path.join(root, 'capture.json');
-    await mkdir(dir);
-    const fake = path.join(root, 'tirion');
-    await writeFile(fake, `#!/usr/bin/env node\nconst fs=require('node:fs');const a=process.argv.slice(2);const p=a[a.indexOf('--prompt')+1];fs.writeFileSync(${JSON.stringify(out)},JSON.stringify({args:a,prompt:p}));fs.writeFileSync(a[a.indexOf('--result-file')+1],JSON.stringify({outcome:{status:p.includes('fail')?'blocked':'completed'},final_text:'final',usage:{turn:{input_tokens:8,output_tokens:2}}}));`);
-    await chmod(fake, 0o755);
-    const model = tirionModel({ dir, repoGit: root, tirion: fake, sandbox: false });
-    assert.deepEqual(model.supports, ['text']);
-    const workflow = defineWorkflow({
-      id: 'test-tirion-provider', name: 'Tirion provider test', entryNodeIds: ['input'], outputNodeId: 'ask',
-      steps: [inputStep('input'), agentStep('ask', { id: 'worker', name: 'Worker', model: model.id, instructions: 'Answer the user.', tools: [] }, { inline: true, inputFrom: 'input' })],
-      edges: [workflowEdge('input', 'ask')],
-    });
-    const app = createOmega({ providers: [model], agents: [] });
-    const runResult = await app.runWorkflow(workflow, { input: 'Ask' });
-    assert.equal(runResult.status, 'succeeded', JSON.stringify(runResult));
-    const call = JSON.parse(await readFile(out, 'utf8'));
-    assert.match(call.prompt, /user:\n\{"input":"Ask"\}/);
-    assert.match(JSON.stringify(runResult.output), /final/);
-    const generated = await model.generate({ messages: [{ role: 'user', content: 'usage check' }], signal: new AbortController().signal });
-    assert.equal(generated.content, 'final');
-    assert.deepEqual(generated.usage, { inputTokens: 8, outputTokens: 2 });
-    await assert.rejects(model.generate({ messages: [{ role: 'user', content: 'fail' }] }), /Tirion did not complete: blocked/);
-    assert.equal(call.args[call.args.indexOf('--access') + 1], 'manual');
-    assert.equal(call.args[call.args.indexOf('--prompt-permission-mode') + 1], 'fail-on-ask');
-    assert.equal(call.args[call.args.indexOf('--max-model-requests') + 1], '3');
-    assert.deepEqual(await (await import('node:fs/promises')).readdir(path.join(dir, 'ask')), []);
-  } finally { await rm(root, { recursive: true, force: true }); }
+    const result = await model.generate({ messages: [{ role: 'user', content: 'Judge this' }] });
+    assert.equal(prompts.length, 2);
+    assert.equal(prompts[1].prompt.includes('Answer with the JSON object alone.'), true);
+    assert.equal(result.content, '{"verdict":"unproven"}');
+    assert.deepEqual(result.usage, { inputTokens: 3, outputTokens: 2 });
+  } finally { await fixture.cleanup(); }
+});
+
+test('tirion model accepts fenced JSON without retrying', async () => {
+  const fixture = await tinyProject();
+  let calls = 0;
+  try {
+    const model = tirionModel({ readDir: fixture.repo, ask: async () => {
+      calls += 1;
+      return { status: 'completed', finalText: `\`\`\`json\n{"verdict":"unproven"}\n\`\`\`` };
+    } });
+    const result = await model.generate({ messages: [{ role: 'user', content: 'Judge this' }] });
+    assert.equal(calls, 1);
+    assert.equal(result.content, `\`\`\`json\n{"verdict":"unproven"}\n\`\`\``);
+  } finally { await fixture.cleanup(); }
+});
+
+test('tirion model refuses and restores a read-only checkout changed by an agent', async () => {
+  const fixture = await tinyProject({ files: { 'test/one.js': "test.skip('case-1', () => { assert.equal(1, 1); });\n" } });
+  const readDir = path.join(fixture.root, 'read-dir');
+  await mkdir(readDir, { recursive: true });
+  const { execFileSync } = await import('node:child_process');
+  execFileSync('git', ['-C', fixture.repo, 'worktree', 'add', '--quiet', '--detach', readDir, 'main']);
+  try {
+    const model = tirionModel({ readDir, ask: async () => {
+      await writeFile(path.join(readDir, 'intruder.db'), 'untrusted');
+      return { status: 'completed', finalText: '{"ok":true}' };
+    } });
+    await assert.rejects(model.generate({ messages: [{ role: 'user', content: 'Read only' }] }), /changed the project/);
+    assert.equal(await readFile(path.join(readDir, 'test/one.js'), 'utf8'), "test.skip('case-1', () => { assert.equal(1, 1); });\n");
+    await assert.rejects(readFile(path.join(readDir, 'intruder.db')));
+  } finally {
+    execFileSync('git', ['-C', fixture.repo, 'worktree', 'remove', '--force', readDir]);
+    await rm(readDir, { recursive: true, force: true });
+    await fixture.cleanup();
+  }
 });

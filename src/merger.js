@@ -17,6 +17,10 @@ export async function gateAndMerge({ change, sonar, github, fixAgain, recheck, m
   }
   log('pull-request', { number: pr.number, url: pr.url });
   let sha = change.sha;
+  if (change.renew) {
+    sha = await change.renew();
+    await github.push({ dir: change.dir, branch: change.branch, remote: change.remote });
+  }
   for (let round = 0; round <= maxRounds; round += 1) {
     if (round > 0) await github.push({ dir: change.dir, branch: change.branch, remote: change.remote });
     const result = await sonar.pullRequestResult({ projectKey: change.projectKey, pr: pr.number, sha });

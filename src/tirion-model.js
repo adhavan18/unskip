@@ -1,40 +1,43 @@
-import path from 'node:path';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import os from 'node:os';
-import { askTirion } from './fixer.js';
-import { withPauses } from './pause.js';
+import { gitOk, git } from './git.js';
+import { stripCodeFence } from './agents.js';
 
-function promptText(messages) {
-  return messages.map((message) => `${message.role ?? 'user'}:\n${typeof message.content === 'string' ? message.content : JSON.stringify(message.content)}`).join('\n\n');
+const textOf = (content) => (typeof content === 'string'
+  ? content : content.map((part) => part.text ?? '').join('\n'));
+
+function isJson(text) {
+  try { JSON.parse(stripCodeFence(text)); return true; } catch { return false; }
 }
 
-function usageOf(usage) {
-  const source = usage ?? {};
-  return {
-    inputTokens: source.inputTokens ?? source.input_tokens ?? source.prompt_tokens ?? 0,
-    outputTokens: source.outputTokens ?? source.output_tokens ?? source.completion_tokens ?? 0,
-  };
-}
-
-export function tirionModel({ dir, repoGit, tirion = 'tirion', sandbox = true, timeoutMs = 1200000 } = {}) {
-  if (!dir || !repoGit) throw new TypeError('dir and repoGit are required');
+// Lets Omega's agents think with Tirion and the ChatGPT account it is signed in to, so there is no API key.
+// The agent works in a checkout of the project where it can read but not write.
+export function tirionModel({ ask, readDir, using = (fn) => fn() }) {
+  let calls = 0;
+  async function once(prompt, signal) {
+    calls += 1;
+    const id = `answer-${process.pid}-${calls}`;
+    const result = await using(async () => {
+      const answer = await ask({ dir: readDir, id, prompt, signal, access: 'manual', permissionMode: 'fail-on-ask', maxRequests: 12 });
+      if (await git(readDir, 'status', '--porcelain')) {
+        await gitOk(readDir, 'reset', '--quiet', '--hard');
+        await gitOk(readDir, 'clean', '-fd');
+        throw new Error('An agent that may only read changed the project. Its answer is not used.');
+      }
+      return answer;
+    });
+    if (result.status !== 'completed') throw new Error(`Tirion did not finish: ${result.status} ${String(result.tail).slice(-300)}`);
+    return result;
+  }
   return {
     id: 'tirion-chatgpt',
     supports: ['text'],
-    async generate(request) {
-      const { messages = [], signal } = request;
-      const askRoot = path.join(dir, 'ask');
-      await mkdir(askRoot, { recursive: true });
-      const base = await mkdtemp(path.join(askRoot, 'call-'));
-      const outDir = path.join(base, 'out');
-      await mkdir(outDir, { recursive: true });
-      try {
-        const result = await withPauses(() => askTirion({ dir: base, repoGit, prompt: promptText(messages), id: 'answer', outDir, tirion, sandbox, timeoutMs, maxRequests: 3, access: 'manual', permissionMode: 'fail-on-ask', signal }), { now: Date.now });
-        if (result.status !== 'completed') throw new Error(`Tirion did not complete: ${result.status}`);
-        return { content: result.finalText, usage: usageOf(result.usage) };
-      } finally { await rm(base, { recursive: true, force: true }); }
+    async generate({ messages, signal }) {
+      const prompt = messages.map((message) => textOf(message.content)).join('\n\n');
+      let result = await once(prompt, signal);
+      if (!isJson(result.finalText)) result = await once(`${prompt}\n\nAnswer with the JSON object alone.`, signal);
+      return {
+        content: result.finalText,
+        usage: { inputTokens: result.usage?.input_tokens ?? 0, outputTokens: result.usage?.output_tokens ?? 0 },
+      };
     },
   };
 }
-
-export default tirionModel;

@@ -60,12 +60,12 @@ test('full report shows timing, stop, pause, refusal, sonar history, decisions a
   assert.match(report.html, /- return false;\n\+ return true;/);
   assert.match(report.html, /Check the expected value/);
   assert.match(report.html, /SonarQube refused restored test: 2 new issues\. Fixed and merged\./);
-  assert.match(report.html, /4 other tests stayed green/);
+  assert.match(report.html, /One of them slipped past the other 4 tests:/);
   assert.match(report.html, /href="https:\/\/github\.com\/org\/repo\/pull\/9"/);
   assert.doesNotMatch(report.html, /href="https:\/\/example/);
   assert.match(report.markdown, /1 test is back at work/);
   assert.match(report.markdown, /SonarQube refused restored test/);
-  assert.match(report.markdown, /Real bug exposed and fixed/);
+  assert.match(report.markdown, /Caught 3 of 8 planted bugs/);
 });
 
 test('headlines distinguish real fixes, unique catches, suite size, and model calls', () => {
@@ -76,11 +76,11 @@ test('headlines distinguish real fixes, unique catches, suite size, and model ca
     { type: 'ran', id: 'two', file: 'b.test.js', line: 3, title: 'title two' },
     { type: 'bug-check', id: 'two', caught: 2, onlyThisTest: 1 },
     { type: 'merged', id: 'two', mode: 'revive' },
-    { type: 'judge-call', modelCalls: 2 },
-    { type: 'judge-call', modelCalls: 3 },
+    { type: 'judged', id: 'one', modelCalls: 2 },
+    { type: 'reviewed', id: 'one', modelCalls: 3 },
   ] });
-  assert.match(planted.html, /2 tests are back at work\. 2 of them catch bugs no other test catches\./);
-  assert.match(planted.html, /48 other tests stayed green/);
+  assert.match(planted.html, /2 tests are back at work\. 2 of them catch planted bugs that no other test notices\./);
+  assert.match(planted.html, /One of them slipped past the other 48 tests:/);
   assert.equal(planted.data.modelAnswers, 5);
   assert.match(planted.html, /title one/);
   assert.doesNotMatch(planted.html, /one:/);
@@ -105,9 +105,41 @@ test('decisions use the last hyphenated verdict and history is included in proof
   ] });
   assert.equal(report.data.decisions.length, 1);
   assert.equal(report.data.decisions[0].question, 'Build it?');
-  assert.match(report.markdown, /Feature test \(y.test.js:8\)/);
+  assert.match(report.markdown, /Feature test \(line 8\)/);
   assert.match(report.markdown, /This was disabled for years\. Off since October 2016\./);
   assert.match(report.html, /Build it\?/);
+});
+
+test('report corrections preserve quotes, format proof, and limit repeated diffs', () => {
+  const events = [];
+  for (let index = 0; index < 5; index += 1) {
+    const id = `item-${index}`;
+    events.push(
+      { type: 'ran', id, file: index < 2 ? 'shared.test.js' : `test-${index}.js`, line: 53 + index, title: `Test ${index}` },
+      { type: 'bug-check', id, caught: 3, tried: 8, onlyThisTest: 1, suiteSize: 3323,
+        example: { file: index === 1 ? 'src/changed-0.js' : `src/changed-${index}.js`, line: 12,
+          before: 'before();', after: 'after();' } },
+      { type: 'merged', id, mode: 'revive' },
+    );
+  }
+  events.push(
+    { type: 'ran', id: 'decision', file: 'decision.test.js', line: 9, title: 'Decision test' },
+    { type: 'judged', id: 'decision', verdict: 'wrong-test', question: 'Check this?', quote: '[1,2]' },
+  );
+  const report = buildReport({ events });
+  assert.match(report.html, /5 of them catch planted bugs that no other test notices\./);
+  assert.match(report.html, /Caught 3 of 8 planted bugs\. One of them slipped past the other 3,323 tests: src\/changed-0\.js:12/);
+  assert.equal((report.html.match(/- before\(\);\n\+ after\(\);/g) ?? []).length, 2);
+  assert.match(report.html, /src\/changed-2\.js:12<\/p><pre><code>- before\(\);\n\+ after\(\);/);
+  assert.doesNotMatch(report.html, /src\/changed-3\.js:12<\/p><pre><code>/);
+  assert.match(report.html, /<strong>Check this\?<\/strong><br><span class="small">Decision test · decision.test.js:9<\/span><br><code>\[1,2\]<\/code>/);
+  assert.match(report.markdown, /\*\*Check this\?\*\*[\s\S]*`\[1,2\]`/);
+  assert.match(report.markdown, /Caught 3 of 8 planted bugs\. One of them slipped past the other 3,323 tests: src\/changed-0\.js:12/);
+  assert.equal((report.markdown.match(/- before\(\);\n  \+ after\(\);/g) ?? []).length, 2);
+  assert.match(report.markdown, /src\/changed-2\.js:12\n  - before\(\);\n  \+ after\(\);/);
+  assert.doesNotMatch(report.markdown, /src\/changed-3\.js:12\n  - before\(\);/);
+  assert.match(report.html, /<h3 class="small">shared\.test\.js<\/h3><ul><li><strong>Test 0<\/strong> · line 53/);
+  assert.match(report.markdown, /### shared\.test\.js\n- Test 0 \(line 53\)/);
 });
 
 test('no merge uses the most common finished verdict and absent suite size stays unclaimed', () => {
@@ -124,6 +156,40 @@ test('no merge uses the most common finished verdict and absent suite size stays
     { type: 'merged', id: 'x', mode: 'revive' },
   ] });
   assert.match(example.html, /The rest of the suite stayed green/);
+});
+
+test('contested verdicts, reach, history, model calls, Tirion changes, and watch details are reported', () => {
+  const report = buildReport({ events: [
+    { type: 'watching', at: at('04:10') },
+    { type: 'ran', id: 'contested', file: 'test/x.js', line: 9, title: 'Two views' },
+    { type: 'judged', id: 'contested', verdict: 'contested', answers: ['fix: reason one', 'wrong-test: reason two'], modelCalls: 2 },
+    { type: 'finished', id: 'contested', verdict: 'contested' },
+    { type: 'pull-request', id: 'pr', number: 7 },
+    { type: 'ran', id: 'merged', file: 'test/m.js', line: 3, title: 'Guard test' },
+    { type: 'history', id: 'merged', sentence: 'Disabled after a regression.' },
+    { type: 'bug-check', id: 'merged', reach: 4 },
+    { type: 'merged', id: 'merged', mode: 'revive' },
+    { type: 'fix-started', id: 'merged', by: 'tirion' },
+    { type: 'reviewed', id: 'merged', modelCalls: 1 },
+    { type: 'looked', at: at('06:30') },
+    { type: 'looked', at: at('06:30') },
+    { type: 'finished', id: 'gone', verdict: 'gone' },
+  ] });
+  assert.equal(report.data.alone, 1);
+  assert.equal(report.data.modelAnswers, 3);
+  assert.match(report.html, /Which reading is right/);
+  assert.ok(report.html.indexOf('Which reading is right') < report.html.indexOf('Review pull request 7'));
+  assert.match(report.html, /Two views · test\/x\.js:9<\/span><br>fix: reason one<br>wrong-test: reason two/);
+  assert.match(report.html, /The judge read it in two ways/);
+  assert.match(report.html, /1 of them guard code that no other test runs/);
+  assert.match(report.html, /Disabled after a regression/);
+  assert.match(report.html, /Runs 4 lines that no other test runs/);
+  assert.match(report.html, /Tirion wrote 1 changes/);
+  assert.match(report.html, /Kept watch from 04:10 to 06:30, looked 2 times/);
+  assert.doesNotMatch(report.html, /gone/);
+  assert.match(report.markdown, /fix: reason one[\s\S]*wrong-test: reason two/);
+  assert.match(report.markdown, /Runs 4 lines that no other test runs/);
+  assert.match(report.markdown, /Kept watch from 04:10 to 06:30, looked 2 times/);
 });
 
 test('timeline labels, stopped gaps, close merges, and strongest six are rendered', () => {
@@ -181,7 +247,7 @@ test('one merge uses singular language and logs without night-end use last event
     { type: 'merged', at: at('01:00'), id: 'a', mode: 'revive' },
   ] });
   assert.match(report.markdown, /1 test is back at work/);
-  assert.match(report.markdown, /one test \(a.test.js:3\)/);
+  assert.match(report.markdown, /one test \(line 3\)/);
   assert.equal(report.data.endTime, '01:00');
   assert.equal(report.data.awake, '1 h 0 min');
 });

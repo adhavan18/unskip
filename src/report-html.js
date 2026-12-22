@@ -13,20 +13,25 @@ const href = (value) => {
 const link = (url, label) => href(url) ? `<a href="${esc(href(url))}">${esc(label)}</a>` : esc(label);
 const location = (run) => run?.file ? `${run.file}${run.line === undefined ? '' : `:${run.line}`}` : 'not recorded';
 const name = (item) => item.run?.title ?? 'not recorded';
+const number = (value) => typeof value === 'number' ? new Intl.NumberFormat('en-US').format(value) : value;
 const proof = (item) => {
   const history = item.history;
   const historyText = history?.sentence ? ` ${esc(history.sentence)}` : '';
+  const reach = item.check?.reach > 0 ? ` Runs ${number(item.check.reach)} lines that no other test runs.` : '';
   const offSince = history?.offSince
     ? ` Off since ${new Intl.DateTimeFormat('en', {
       month: 'long', year: 'numeric', timeZone: 'UTC',
     }).format(new Date(`${history.offSince}-01T00:00:00Z`))}.`
     : '';
-  const result = item.realFix
-    ? 'Real bug exposed and fixed.'
-    : item.check?.onlyThisTest > 0
-      ? `${item.check.onlyThisTest} planted bug${item.check.onlyThisTest === 1 ? '' : 's'} caught only by this test.`
-      : `Caught ${item.check?.caught ?? 'not recorded'} of ${item.check?.tried ?? 'not recorded'} planted bugs.`;
-  return `${result}${historyText}${offSince}`;
+  const result = item.check
+    ? `Caught ${number(item.check.caught ?? 'not recorded')} of ${number(item.check.tried ?? 'not recorded')} planted bugs.`
+    : item.realFix ? 'Real bug exposed and fixed.' : 'Caught not recorded of not recorded planted bugs.';
+  const slipped = item.check?.onlyThisTest > 0 && item.check?.suiteSize !== undefined
+    ? ` One of them slipped past the other ${number(item.check.suiteSize)} tests:` : '';
+  const suite = !slipped && item.example
+    ? ` ${item.check?.suiteSize === undefined ? 'The rest of the suite stayed green.' : `${number(item.check.suiteSize)} other tests stayed green.`}`
+    : '';
+  return `${result}${slipped}${historyText}${reach}${offSince}${suite}`;
 };
 const clock = (ms, zone) => ms === undefined ? 'not recorded' : new Intl.DateTimeFormat('en', {
   timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -106,19 +111,23 @@ function timeline(data) {
 
 export function renderHtml(data) {
   const title = `${data.project} - night shift report`;
-  const count = data.merged.length;
-  const realFixes = data.fixCount ? ` ${data.fixCount} of them exposed a real bug, now fixed.` : '';
+  const count = number(data.merged.length);
+  const realFixes = data.fixCount ? ` ${number(data.fixCount)} of them exposed a real bug, now fixed.` : '';
   const uniqueCatches = data.uniqueCatchCount
-    ? ` ${data.uniqueCatchCount} of them catch bugs no other test catches.` : '';
+    ? ` ${number(data.uniqueCatchCount)} of them catch planted bugs that no other test notices.` : '';
   const headline = count
     ? `${count} test${count === 1 ? ' is' : 's are'} back at work.${realFixes || uniqueCatches}`
     : `Nothing was merged tonight.${data.commonVerdict ? ` Most finished tests were ${data.commonVerdict.replaceAll('-', ' ')}.` : ''}`;
+  const alone = data.alone ? `<p>${number(data.alone)} of them guard code that no other test runs.</p>` : '';
   const callItems = data.decisions.map((item, index) => {
     const quote = item.event.quote ? ` “${esc(item.event.quote)}”` : '';
     const pr = item.kind === 'pull-request'
       ? ` ${link(item.event.url, `PR ${item.event.number ?? 'not recorded'}`)}` : '';
-    return `<li><p>${index + 1}. ${esc(item.question)} ${esc(name(item))} ` +
-      `<span>${esc(location(item.run))}</span>${quote}${pr}</p></li>`;
+    const answers = item.kind === 'contested' && Array.isArray(item.event.answers)
+      ? item.event.answers.map((answer) => `<br>${esc(answer)}`).join('') : '';
+    return `<li><strong>${esc(item.question)}</strong><br>` +
+      `<span class="small">${esc(name(item))} · ${esc(location(item.run))}</span>` + answers +
+      (quote ? `<br><code>${esc(item.event.quote)}</code>` : '') + `${pr ? `<br>${pr}` : ''}</li>`;
   });
   const calls = callItems.length
     ? `<ol>${callItems.slice(0, 8).join('')}</ol>` +
@@ -132,34 +141,34 @@ export function renderHtml(data) {
     return item.check?.caught > 0 ? 1 : 0;
   };
   const ordered = [...data.merged].sort((a, b) => strength(b) - strength(a));
-  const row = (item) => {
-    const suite = item.check?.suiteSize === undefined
-      ? 'The rest of the suite stayed green.'
-      : `${esc(item.check.suiteSize)} other tests stayed green.`;
-    const example = item.example
-      ? `<p>${suite}</p>` +
-        `<p class="small">${esc(item.example.file ?? item.run?.file ?? 'not recorded')}:` +
-        `${esc(item.example.line ?? item.run?.line ?? 'not recorded')}</p>` +
+  const shownDiffs = new Set();
+  const row = (item, index) => {
+    const exampleLocation = `${item.example?.file ?? item.run?.file ?? 'not recorded'}:${item.example?.line ?? item.run?.line ?? 'not recorded'}`;
+    const showDiff = Boolean(item.example) && index < 3 && !shownDiffs.has(exampleLocation);
+    if (showDiff) shownDiffs.add(exampleLocation);
+    const example = showDiff
+      ? `<p class="small">${esc(exampleLocation)}</p>` +
         `<pre><code>- ${esc(item.example.before)}\n+ ${esc(item.example.after)}</code></pre>`
       : '';
     const pr = link(item.pr?.url, `PR ${item.pr?.number ?? 'not recorded'}`);
     const reason = item.realFix
       ? `<br>What was wrong: ${esc(item.judged?.why ?? 'not recorded')}` : '';
-    return `<li><strong>${esc(name(item))}</strong> · ${esc(location(item.run))} · ${pr}` +
-      `<br>${esc(proof(item))}${reason}${example}</li>`;
+    const line = item.run?.line === undefined ? '' : `line ${number(item.run.line)}`;
+    return `<li><strong>${esc(name(item))}</strong> · ${esc(line)} · ${pr}` +
+      `<br>${esc(proof(item))}${item.example ? ` ${esc(exampleLocation)}` : ''}${example}${reason}</li>`;
   };
-  const groupedRows = (items) => {
+  const groupedRows = (items, offset = 0) => {
     const groups = new Map();
-    for (const item of items) {
+    items.forEach((item, index) => {
       const file = item.run?.file ?? 'not recorded';
-      groups.set(file, [...(groups.get(file) ?? []), row(item)]);
-    }
+      groups.set(file, [...(groups.get(file) ?? []), row(item, offset + index)]);
+    });
     return [...groups].map(([file, rows]) => `<h3 class="small">${esc(file)}</h3><ul>${rows.join('')}</ul>`).join('');
   };
   const back = groupedRows(ordered.slice(0, 6));
   const extra = ordered.length > 6
     ? `<details><summary>${ordered.length - 6} more tests</summary>` +
-      `${groupedRows(ordered.slice(6))}</details>` : '';
+      `${groupedRows(ordered.slice(6), 6)}</details>` : '';
   const wrong = [
     ...data.refusals.map((item) => `Changes refused for ${esc(item.reason)} (${item.count}).`),
     ...data.sonarOutcomes.map(({ event, title, merged }) => {
@@ -177,8 +186,9 @@ export function renderHtml(data) {
   const left = data.left.map((row) => {
     const items = row.items.map((item) => {
     const run = data.events.filter((entry) => entry.type === 'ran' && entry.id === item.id).at(-1);
+      const reason = item.verdict === 'contested' ? 'The judge read it in two ways' : item.reason ?? 'not recorded';
       return `<li>${esc(run?.title ?? 'not recorded')} · ${esc(location(run))}: ` +
-        `${esc(item.reason ?? 'not recorded')}</li>`;
+        `${esc(reason)}</li>`;
     }).join('');
     return `<details><summary>${esc(row.verdict)} · ${row.items.length} · ` +
       `${esc(row.explanation)}</summary><ul>${items}</ul></details>`;
@@ -222,6 +232,7 @@ summary { cursor: pointer; }
 <main>
   <p class="small">${esc(data.project)} · ${esc(data.date)} · night shift report</p>
   <h1>${esc(headline)}</h1>
+  ${alone}
   ${data.allSonarPassed ? '<p>SonarQube passed every merged change.</p>' : ''}
   <h2>The night</h2>
   ${timeline(data)}
@@ -235,7 +246,9 @@ summary { cursor: pointer; }
   ${left || '<p>Nothing recorded.</p>'}
   <h2>Small print</h2>
   <p class="small">Started ${esc(data.startTime)} · ended ${esc(data.endTime)} · awake ${esc(data.awake)} ·
-    stops ${data.stops.length} · commit ${esc(data.commit)} · model answers used ${data.modelAnswers}.</p>
+    stops ${data.stops.length} · commit ${esc(data.commit)} · model answers used ${data.modelAnswers}.
+    ${data.tirionChanges ? ` Tirion wrote ${number(data.tirionChanges)} changes.` : ''}
+    ${data.watch ? ` Kept watch from ${esc(data.watch.from)} to ${esc(data.watch.to)}, looked ${number(data.watch.looks)} times.` : ''}</p>
 </main>
 </body>
 </html>`;

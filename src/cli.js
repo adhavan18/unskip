@@ -1,0 +1,132 @@
+#!/usr/bin/env node
+import { mkdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { run } from './exec.js';
+import { askTirion } from './fixer.js';
+import { createGitHub } from './github.js';
+import { history } from './history.js';
+import { oneAtATime } from './lock.js';
+import { readLog } from './log.js';
+import { gateAndMerge } from './merger.js';
+import { runNight } from './night.js';
+import { withPauses } from './pause.js';
+import { openProcesses } from './processes.js';
+import { referee } from './referee.js';
+import { prepareReleases } from './releases.js';
+import { buildReport } from './report.js';
+import { runSkip } from './runner.js';
+import { createSonar } from './sonar.js';
+import { runSuite } from './suite.js';
+import { readTarget } from './target.js';
+import { tirionModel } from './tirion-model.js';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const help = `unskip finds out what the skipped tests of a project hide.
+
+  node src/cli.js run    --target alasql --night 2026-12-22 [--until 06:30]
+                         [--only file:line] [--limit n] [--dry]
+  node src/cli.js report --target alasql --night 2026-12-22
+
+--target is a name in targets/ (targets/alasql.json is also accepted). The same command again goes
+on where a stopped night left off. --until keeps watch for newly skipped tests when the list is done
+early. --dry stops before the pull request. UNSKIP_GH may name the GitHub command line tool when it
+is not called gh.`;
+
+function nextTime(text) {
+  if (!text) return undefined;
+  if (!/^([01]?\d|2[0-3]):[0-5]\d$/.test(text)) throw new Error(`Not a time of day: ${text}`);
+  const [hours, minutes] = text.split(':').map(Number);
+  const time = new Date();
+  time.setHours(hours, minutes, 0, 0);
+  if (time <= new Date()) time.setDate(time.getDate() + 1);
+  return time.getTime();
+}
+
+export function safeNightPath(base, name) {
+  if (typeof name !== 'string' || !/^[A-Za-z0-9][\w-]{0,40}$/.test(name)) throw new Error('Night must match /^[A-Za-z0-9][\\w-]{0,40}$/');
+  const resolvedBase = path.resolve(base);
+  const resolved = path.resolve(resolvedBase, name);
+  if (!resolved.startsWith(`${resolvedBase}${path.sep}`)) throw new Error('Night folder must stay inside its parent directory');
+  return resolved;
+}
+
+function writeReport({ name, target, rootDir, runDir = safeNightPath(path.join(rootDir, 'runs'), name) }) {
+  const dir = runDir;
+  const { events } = readLog(path.join(dir, 'night.jsonl'));
+  const { html, markdown } = buildReport({ events, target, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+  writeFileSync(path.join(dir, 'report.html'), html);
+  writeFileSync(path.join(dir, 'report.md'), markdown);
+  console.log(`runs/${name}/report.html`);
+}
+
+export async function main(argv = process.argv.slice(2), rootDir = root) {
+  const { positionals: [command], values } = parseArgs({
+    args: argv,
+    allowPositionals: true,
+    options: {
+      target: { type: 'string' }, night: { type: 'string' }, only: { type: 'string', multiple: true },
+      limit: { type: 'string' }, dry: { type: 'boolean' }, until: { type: 'string' },
+    },
+  });
+  if (!['run', 'report'].includes(command) || !values.target) {
+    console.log(help);
+    return 2;
+  }
+  let runsDir;
+  let stateDir;
+  try {
+    runsDir = safeNightPath(path.join(rootDir, 'runs'), values.night);
+    stateDir = safeNightPath(path.join(rootDir, 'state'), values.night);
+  } catch (error) {
+    console.error(error.message);
+    return 2;
+  }
+  let target;
+  try { target = await readTarget(values.target, path.join(rootDir, 'targets')); }
+  catch (error) {
+    console.error(error.message);
+    return 2;
+  }
+  if (command === 'report') { writeReport({ name: values.night, target, rootDir, runDir: runsDir }); return 0; }
+
+  const status = await run(['tirion', 'auth', 'status', 'openai_codex'], { cwd: rootDir, timeoutMs: 20000 });
+  if (status.code !== 0) throw new Error('Tirion is not signed in. Run: tirion auth login openai_codex');
+
+  const repoGit = path.join(path.resolve(rootDir, target.repo), '.git');
+  const processes = openProcesses(path.join(rootDir, 'state', 'processes'));
+  const outDir = path.join(stateDir, 'tirion');
+  mkdirSync(outDir, { recursive: true });
+  let log = null;
+  const ask = (options) => withPauses(async () => {
+    let pid = null;
+    try {
+      return await askTirion({ repoGit, outDir, ...options, onStart: (value) => { pid = value; if (pid) processes.add(pid); } });
+    } finally { if (pid) processes.remove(pid); }
+  }, { log: (event) => log?.write(event) });
+  const oneFixer = oneAtATime();
+  const gh = process.env.UNSKIP_GH ?? 'gh';
+  const github = createGitHub({
+    allowed: [target.github],
+    run: (argv, options) => run(argv[0] === 'gh' ? [gh, ...argv.slice(1)] : argv, options),
+  });
+  const sonar = createSonar();
+
+  await runNight({
+    root: rootDir, name: values.night, target,
+    options: { only: values.only, limit: values.limit && Number(values.limit), dry: values.dry, until: nextTime(values.until) },
+    model: (night) => { log = night.log; return tirionModel({ ask, readDir: night.project.readDir, using: night.project.using }); },
+    parts: {
+      processes, runSkip, runSuite, history, referee, prepareReleases,
+      fix: ({ dir, id, prompt }) => oneFixer(() => ask({ dir, id, prompt })),
+      gateAndMerge: (options) => gateAndMerge({ ...options, github, sonar }),
+    },
+  });
+  writeReport({ name: values.night, target, rootDir, runDir: runsDir });
+  return 0;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().then((code) => process.exit(code), (error) => { console.error(error.message); process.exit(1); });
+}
