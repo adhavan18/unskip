@@ -19,10 +19,10 @@ function matchingLcov(content, builtFile) {
   return lines;
 }
 
-async function runCoverage({ root, file, target, temp, label, sandbox }) {
+async function runCoverage({ root, file, target, temp, label, sandbox, only }) {
   const dir = path.join(temp, label);
   const name = path.join(dir, 'lcov.info');
-  const command = [...target.command, '--coverage', '--coverage-reporter=lcov', `--coverage-dir=${dir}`, `./${file}`];
+  const command = [...target.command, '--coverage', '--coverage-reporter=lcov', `--coverage-dir=${dir}`, ...(only ? ['-t', only] : []), `./${file}`];
   const argv = sandbox ? sandboxArgv(command, { dir: root, binds: [{ path: temp, write: true }], env: target.env, path: target.path }) : command;
   await run(argv, { cwd: root, env: { ...process.env, ...target.env, PATH: [target.path, process.env.PATH].filter(Boolean).join(path.delimiter) }, timeoutMs: target.timeoutMs });
   try {
@@ -42,6 +42,18 @@ async function generatedLines(root, target) {
     }
   }
   return lines;
+}
+
+// The lines this test runs by itself, without those that run when its file is only loaded.
+export async function linesThisTestRuns({ root, skip, target, sandbox = true }) {
+  const temp = await mkdtemp(path.join(os.tmpdir(), 'unskip-coverage-'));
+  try {
+    const name = [...skip.parents, skip.title].join(' ').replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+    const options = { root, file: skip.file, target, temp, sandbox };
+    const ran = await runCoverage({ ...options, label: 'alone', only: `${name}$` });
+    const loaded = await runCoverage({ ...options, label: 'loaded', only: `no-test-${randomUUID()}` }).catch(() => new Set());
+    return new Set([...ran].filter((line) => !loaded.has(line)));
+  } finally { await rm(temp, { recursive: true, force: true }); }
 }
 
 export async function linesOnlyThisTestRuns({ root, file, before, target, suiteLines, sandbox = true }) {
