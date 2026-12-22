@@ -7,7 +7,7 @@ function resetTime(text, now) {
   if (at) return Date.parse(at[1].trim());
   const inside = /resets in ([\d dhms]+)/i.exec(text);
   if (!inside) return Number.NaN;
-  return [...inside[1].matchAll(/(\d+) ?([dhms])/g)].reduce((sum, [, count, unit]) => sum + count * UNITS[unit], now);
+  return [...inside[1].matchAll(/(\d{1,4}) ?([dhms])/g)].reduce((sum, [, count, unit]) => sum + count * UNITS[unit], now);
 }
 
 // Waits for the reset, but looks again every 15 minutes: another account may be signed in by then.
