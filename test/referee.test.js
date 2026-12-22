@@ -89,10 +89,12 @@ test('referee counts unparsable planted code as error without running the named 
     return { verdict: 'passes' };
   };
   let plantedVerdict;
-  deps.bugCheck = async ({ runTest }) => {
+  deps.bugCheck = async ({ runTest, firstCatch }) => {
+    if (firstCatch) return { proven: false, tried: 0 };
     plantedVerdict = await runTest({ id: 'bad', line: 1 });
     return { proven: false, tried: 1 };
   };
+  deps.linesThisTestRuns = async () => new Set();
   const result = await referee({ ...params, deps });
   assert.equal(plantedVerdict, 'error');
   assert.equal(namedRuns, 1);
@@ -255,4 +257,34 @@ test('a repair is proven by taking it out again, no bug is planted', async () =>
   deps.changes = async () => ({ files: [{ path: 'test/a.js' }] });
   deps.withoutRepair = async () => 'fails';
   assert.equal((await referee({ ...params, mode: 'fix', deps })).ok, false);
+});
+
+function nothingOfItsOwn(message) {
+  const { deps } = stageDeps();
+  delete deps.bugCheck;
+  deps.linesOnlyThisTestRuns = async () => ({ lines: new Set(), onlyGenerated: false, scope: 'file' });
+  deps.linesThisTestRuns = async () => new Set([2]);
+  deps.mutants = (_source, _file, { lines }) => [...lines].map((line) => ({ id: `m${line}`, line, kind: 'comparison' }));
+  deps.runNamed = async ({ times }) => (times === 5 ? { verdict: 'passes' } : { verdict: 'fails', runs: [{ message }] });
+  return deps;
+}
+
+test('a test like its neighbour gets bugs on its own path', async () => {
+  const result = await referee({ ...params, deps: nothingOfItsOwn('AssertionError: 2 is not 3') });
+  assert.equal(result.ok, true);
+  assert.equal(result.bugCheck.scope, 'path');
+  assert.equal(result.bugCheck.caught, 1);
+});
+
+test('on that path a crash is no proof, an assertion has to notice', async () => {
+  const result = await referee({ ...params, deps: nothingOfItsOwn('TypeError: x is undefined') });
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.reasons, ['It noticed none of the 1 bugs we planted.']);
+});
+
+test('says so when there is no place for a bug', async () => {
+  const deps = nothingOfItsOwn('');
+  deps.linesThisTestRuns = async () => new Set();
+  const result = await referee({ ...params, deps });
+  assert.deepEqual(result.reasons, ['We found no place to plant a bug for it.']);
 });

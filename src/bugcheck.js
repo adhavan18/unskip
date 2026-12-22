@@ -59,7 +59,7 @@ function spread(candidates, max) {
   return selected;
 }
 
-export async function bugCheck({ candidates, runTest, runSuite, max = 12, wanted = 1 }) {
+export async function bugCheck({ candidates, runTest, runSuite, max = 12, wanted = 1, firstCatch = false }) {
   const triedMutants = spread(candidates, Math.max(0, max));
   const results = [];
   let caught = 0;
@@ -79,7 +79,7 @@ export async function bugCheck({ candidates, runTest, runSuite, max = 12, wanted
       inconclusive += 1;
     }
     results.push({ mutant, test, suite });
-    if (onlyThisTest >= wanted) break;
+    if (onlyThisTest >= wanted || firstCatch && caught) break;
   }
 
   return { tried: results.length, caught, inconclusive, onlyThisTest, tooStrongToTell, results, proven: caught >= 1 };

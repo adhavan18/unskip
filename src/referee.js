@@ -6,11 +6,13 @@ import { changes } from './worktree.js';
 import { checkDiff } from './rules.js';
 import { runNamed } from './runner.js';
 import { runSuite, regressions } from './suite.js';
-import { linesOnlyThisTestRuns } from './coverage.js';
+import { linesOnlyThisTestRuns, linesThisTestRuns } from './coverage.js';
 import { mutants, applyMutant, stillParses } from './mutants.js';
 import { sandboxArgv } from './sandbox.js';
 import { bugCheck } from './bugcheck.js';
 import { glob } from 'node:fs/promises';
+
+const BUGS = 8;
 
 async function snapshots(dir, base, files) {
   const before = new Map();
@@ -113,16 +115,15 @@ export async function referee({ dir, skip, target, mode, base, baseline, deps = 
     let example = null;
     const testCatches = new Map();
     const checkedSuiteSize = after.passed.size;
-    checked = await checkMutants({
-      candidates,
-      max: 8,
-      wanted: 1,
+    let byAssertion = false;
+    const probes = {
       runTest: async (mutant) => {
         const broken = apply(original, mutant);
         if (!stillParses(broken)) return 'error';
         await writeBuilt(builtPath, broken);
         try {
           const result = await named({ root: dir, skip, target, times: 1 });
+          if (byAssertion && result.verdict === 'fails' && !/AssertionError|expect\(/.test(result.runs?.[0]?.message ?? '')) return 'error';
           if (result.verdict === 'fails' && !testCatches.has(mutant.id)) {
             const beforeLines = original.split(/\r?\n/);
             const afterLines = broken.split(/\r?\n/);
@@ -151,8 +152,20 @@ export async function referee({ dir, skip, target, mode, base, baseline, deps = 
         } catch { return 'error'; }
         finally { await writeBuilt(builtPath, original); }
       },
-    });
+    };
+    checked = await checkMutants({ candidates, max: BUGS, wanted: 1, ...probes });
+    if (!checked.proven && checked.tried < BUGS) {
+      // A test like a neighbour has few lines or none to itself, so it gets bugs anywhere on its way.
+      // There a crash proves little: one of its own assertions has to notice.
+      byAssertion = true;
+      const seen = new Set(candidates.map((mutant) => mutant.id));
+      const lines = await (deps.linesThisTestRuns ?? linesThisTestRuns)({ root: dir, skip, target });
+      const more = mutate(original, target.builtFile, { lines }).filter((mutant) => !seen.has(mutant.id));
+      const second = await checkMutants({ candidates: more, max: 2 * BUGS, wanted: 1, firstCatch: true, ...probes });
+      checked = { ...second, tried: checked.tried + second.tried };
+      coverageResult = { ...coverageResult, scope: 'path', onlyGenerated: false };
+    }
     checked = { ...checked, suiteSize: checkedSuiteSize, example, onlyGenerated: coverageResult.onlyGenerated, scope: coverageResult.scope, reach: coverageResult.reach, unsteady };
   } finally { await writeBuilt(builtPath, original); }
-  return { ok: checked.proven, reasons: checked.proven ? [] : [`It noticed none of the ${checked.tried} bugs we planted.`], bugCheck: checked, unsteady };
+  return { ok: checked.proven, reasons: checked.proven ? [] : [checked.tried ? `It noticed none of the ${checked.tried} bugs we planted.` : 'We found no place to plant a bug for it.'], bugCheck: checked, unsteady };
 }
