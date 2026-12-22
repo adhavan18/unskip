@@ -1,0 +1,17 @@
+{
+  "name": "alasql",
+  "repo": "work/alasql",
+  "base": "main",
+  "remote": "origin",
+  "github": "adhavan18/alasql",
+  "projectKey": "adhavan18_alasql",
+  "testDir": "test",
+  "build": ["bun", "build.js"],
+  "builtFile": "dist/alasql.fs.js",
+  "command": ["bun", "test", "--preload", "./test/bun-setup.js"],
+  "suite": ["test/test[0-9]*.js", "test/test-*.js"],
+  "path": "~/lr-targets/ala/repo/.bun/node_modules/.bin",
+  "env": {},
+  "timeoutMs": 120000,
+  "protectedPaths": []
+}

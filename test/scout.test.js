@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { enableOne, findSkips, scanRepo } from '../src/scout.js';
+import { enableOne, findSkips, findTests, scanRepo } from '../src/scout.js';
 
 test('findSkips recognizes calls, source titles, nesting and locations', () => {
   const source = `// it.skip('comment')\nconst text = "xit('string')";\nit.skip('plain');\nit.skip(\x60template\x60);\ntest.skip(title + suffix);\nxspecify('legacy');\ndescribe.skip('outer', () => {\n  context('inner', () => {\n    xit('nested');\n  });\n});`;
@@ -17,7 +17,18 @@ test('findSkips recognizes calls, source titles, nesting and locations', () => {
     { kind: 'test', title: 'nested', parents: ['outer', 'inner'], insideSkipped: true },
   ]);
   assert.equal(skips[0].line, 3);
+  assert.equal(skips[0].endLine, 3);
+  const multiline = findSkips("it.skip(\n  'multi'\n);", 'multi.js')[0];
+  assert.equal(multiline.endLine, 3);
   assert.equal(skips[0].column, 1);
+});
+
+test('findTests lists live and skipped tests in source order with skip state', () => {
+  const tests = findTests("describe('group', () => { it('same', () => {}); it.skip('same', () => {}); });", 'f.js');
+  assert.deepEqual(tests.map(({ title, parents, skipped }) => ({ title, parents, skipped })), [
+    { title: 'same', parents: ['group'], skipped: false },
+    { title: 'same', parents: ['group'], skipped: true },
+  ]);
 });
 
 test('duplicate ids are numbered, stable across unrelated line movement', () => {

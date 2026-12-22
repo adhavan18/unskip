@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="bun test" tests="7" assertions="0" failures="0" skipped="6" time="0.216241593">
+  <testsuite name="test/test311.js" file="test/test311.js" tests="3" assertions="0" failures="0" skipped="3" time="0.166425994" hostname="DESKTOP-48RATB8" timestamp="2026-12-22T06:12:16.425Z">
+    <testsuite name="Test 311 Special SEARCHors" file="test/test311.js" line="8" tests="3" assertions="0" failures="0" skipped="3" time="0" hostname="DESKTOP-48RATB8" timestamp="2026-12-22T06:12:16.425Z">
+      <testcase name="0. Create database " classname="Test 311 Special SEARCHors" time="0" file="test/test311.js" line="9" assertions="0">
+        <skipped />
+      </testcase>
+      <testcase name="1. SEARCH DISTINCT, UNION ALL, and other selectors" classname="Test 311 Special SEARCHors" time="0" file="test/test311.js" line="14" assertions="0">
+        <skipped />
+      </testcase>
+      <testcase name="99. Drop database " classname="Test 311 Special SEARCHors" time="0" file="test/test311.js" line="61" assertions="0">
+        <skipped />
+      </testcase>
+    </testsuite>
+  </testsuite>
+  <testsuite name="test/test117.js" file="test/test117.js" tests="4" assertions="0" failures="0" skipped="3" time="0.038778738" hostname="DESKTOP-48RATB8" timestamp="2026-12-22T06:12:16.592Z">
+    <testsuite name="Test 117 - Table name resolution" file="test/test117.js" line="6" tests="4" assertions="0" failures="0" skipped="3" time="0.013" hostname="DESKTOP-48RATB8" timestamp="2026-12-22T06:12:16.592Z">
+      <testcase name="1. One table" classname="Test 117 - Table name resolution" time="0.013741" file="test/test117.js" line="20" assertions="0" />
+      <testcase name="2. One table" classname="Test 117 - Table name resolution" time="0" file="test/test117.js" line="26" assertions="0">
+        <skipped />
+      </testcase>
+      <testcase name="3. One table" classname="Test 117 - Table name resolution" time="0" file="test/test117.js" line="32" assertions="0">
+        <skipped />
+      </testcase>
+      <testcase name="4. One table" classname="Test 117 - Table name resolution" time="0" file="test/test117.js" line="38" assertions="0">
+        <skipped />
+      </testcase>
+    </testsuite>
+  </testsuite>
+</testsuites>

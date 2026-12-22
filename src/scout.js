@@ -53,7 +53,7 @@ function suiteFunction(node) {
   return node.arguments.find((argument) => argument.type === 'FunctionExpression' || argument.type === 'ArrowFunctionExpression');
 }
 
-function collectSkips(source, file) {
+function collectTests(source, file) {
   const ast = parseSource(source, file);
   const found = [];
   const occurrences = new Map();
@@ -71,7 +71,7 @@ function collectSkips(source, file) {
       const kind = isSuite ? 'suite' : 'test';
       const title = titleOf(node.arguments[0], source);
       const nextParents = isSuite ? [...parents, title] : parents;
-      if (call.skipped) {
+      {
         const key = JSON.stringify([file, parents, title, kind]);
         const repeat = (occurrences.get(key) ?? 0) + 1;
         occurrences.set(key, repeat);
@@ -80,11 +80,13 @@ function collectSkips(source, file) {
           id: `${digest}${repeat > 1 ? `-${repeat}` : ''}`,
           file,
           line: source.slice(0, node.start).split('\n').length,
+          endLine: source.slice(0, node.end).split('\n').length,
           column: node.start - source.lastIndexOf('\n', node.start - 1),
           kind,
           title,
           parents,
           insideSkipped: skippedParent,
+          skipped: call.skipped,
           _start: call.start,
           _end: call.end,
           _callStart: node.start,
@@ -114,12 +116,17 @@ function collectSkips(source, file) {
   return found;
 }
 
+export function findTests(source, file) {
+  const tests = collectTests(source, file).filter((test) => test.kind === 'test');
+  return tests.map(({ _start, _end, _callStart, _callEnd, ...test }) => test);
+}
+
 export function findSkips(source, file) {
-  return collectSkips(source, file).map(({ _start, _end, _callStart, _callEnd, ...skip }) => skip);
+  return collectTests(source, file).filter((test) => test.skipped).map(({ _start, _end, _callStart, _callEnd, skipped, ...skip }) => skip);
 }
 
 export function enableOne(source, file, id) {
-  const skips = collectSkips(source, file);
+  const skips = collectTests(source, file).filter((item) => item.skipped);
   const selected = skips.find((skip) => skip.id === id);
   if (!selected) throw new Error(`Unknown skip id ${id} in ${file}`);
   const replacements = new Map();
