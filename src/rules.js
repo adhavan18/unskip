@@ -15,14 +15,23 @@ const forbidden = [
 ];
 
 
+function testPath(file) {
+  const parts = file.split('/');
+  const baseName = parts.at(-1);
+  return parts.some((part) => ['test', 'tests', '__tests__'].includes(part))
+    || ['.test.js', '.test.jsx', '.test.cjs', '.test.cjsx', '.test.mjs', '.test.mjsx', '.spec.js', '.spec.jsx', '.spec.cjs', '.spec.cjsx', '.spec.mjs', '.spec.mjsx'].some((extension) => baseName.endsWith(extension));
+}
+
 function testFile(file, source) {
-  try { return findSkips(source, file).length > 0 || /(?:^|\/)(?:test|tests|__tests__)(?:\/|$)|\.(?:test|spec)\.[cm]?jsx?$/.test(file); }
-  catch { return /(?:^|\/)(?:test|tests|__tests__)(?:\/|$)|\.(?:test|spec)\.[cm]?jsx?$/.test(file); }
+  try { return findSkips(source, file).length > 0 || testPath(file); }
+  catch { return testPath(file); }
 }
 
 function protectedFile(file, extra) {
   const lower = file.toLowerCase();
-  return /^\.github\//.test(file) || /(?:^|\/)(?:package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|.*\.lock)$/.test(lower)
+  const baseName = lower.split('/').at(-1);
+  const lockFile = ['package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml', 'bun.lock', 'bun.lockb'].includes(baseName) || baseName.endsWith('.lock');
+  return /^\.github\//.test(file) || lockFile
     || /(?:^|\/)package\.json$/.test(lower) || lower === 'sonar-project.properties'
     || /(?:^|\/)(?:jest|vitest|mocha|karma|babel|webpack|rollup|vite|eslint|nyc|c8|playwright|tsconfig)(?:\.[^/]*)?$/.test(lower)
     || /(?:^|\/)(?:setup|test-setup|setup-tests)\.[^/]+$/.test(lower)

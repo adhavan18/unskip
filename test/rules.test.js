@@ -108,3 +108,43 @@ test('broken before map is refused instead of throwing', () => {
 test('refuses protected paths', () => {
   reason(check(new Map([['test/a.test.js', oldTest], ['package.json', '{}']]), new Map([['test/a.test.js', newTest], ['package.json', '{"x":1}']]), 'fix'), 'Protected path');
 });
+
+test('recognizes test folders and test/spec file extensions', () => {
+  for (const path of [
+    'test/unit.js', 'src/tests/unit.js', 'src/__tests__/unit.js',
+    'src/unit.test.js', 'src/unit.spec.js', 'src/unit.test.cjs', 'src/unit.spec.mjs',
+    'src/unit.test.jsx', 'src/unit.spec.mjsx',
+  ]) {
+    const before = new Map([['test/a.test.js', oldTest], [path, 'old\n']]);
+    const after = new Map([['test/a.test.js', newTest], [path, 'new\n']]);
+    reason(check(before, after, 'fix'), 'Other test file');
+  }
+});
+
+test('does not classify near-match folders and extensions as test files', () => {
+  for (const path of ['src/testing/unit.js', 'src/__tests-old__/unit.js', 'src/unit.testing.js', 'src/unit.specification.js']) {
+    const before = new Map([['test/a.test.js', oldTest], [path, 'old\n']]);
+    const after = new Map([['test/a.test.js', newTest], [path, 'new\n']]);
+    assert.equal(check(before, after, 'fix').ok, true, path);
+  }
+});
+
+test('protects lock files at the root and in nested folders', () => {
+  for (const path of [
+    'package-lock.json', 'nested/package-lock.json', 'npm-shrinkwrap.json', 'nested/npm-shrinkwrap.json',
+    'yarn.lock', 'nested/yarn.lock', 'pnpm-lock.yaml', 'nested/pnpm-lock.yaml',
+    'bun.lock', 'nested/bun.lock', 'bun.lockb', 'nested/bun.lockb', 'nested/custom.lock',
+  ]) {
+    const before = new Map([['test/a.test.js', oldTest], [path, 'old\n']]);
+    const after = new Map([['test/a.test.js', newTest], [path, 'new\n']]);
+    reason(check(before, after, 'fix'), 'Protected path');
+  }
+});
+
+test('does not protect similarly named non-lock files', () => {
+  for (const path of ['nested/bun.locked', 'nested/package-lock.json.bak', 'nested/custom.locker']) {
+    const before = new Map([['test/a.test.js', oldTest], [path, 'old\n']]);
+    const after = new Map([['test/a.test.js', newTest], [path, 'new\n']]);
+    assert.equal(check(before, after, 'fix').ok, true, path);
+  }
+});
