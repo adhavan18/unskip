@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { checkQuotes, readAnswer } from './agents.js';
-import { fixPrompt } from './fixer.js';
+import { fixPrompt, forPerson } from './fixer.js';
 import { git, gitOk } from './git.js';
 import { sentence } from './history.js';
 import { linkFolders } from './project.js';
@@ -16,6 +16,8 @@ const short = (value, length = 6000) => String(value ?? '').slice(0, length);
 // The work of the crew, one function per step of the workflow in crew.js.
 // A step may be repeated after a crash, so each one starts from what is on disk.
 export function createSteps({ project, target, log, cases, workDir, parts, dry = false }) {
+  const howToRun = ({ file }) => (target.build && target.command
+    ? `Build with \`${target.build.join(' ')}\`, then run this file with \`${target.command.join(' ')} ./${file}\`. The whole suite is run for you afterwards.` : undefined);
   const treeOf = (id) => path.join(workDir, 'wt', id);
 
   async function run({ id }) {
@@ -97,9 +99,9 @@ export function createSteps({ project, target, log, cases, workDir, parts, dry =
     if (mode !== 'revive') {
       const answer = await parts.fix({
         dir, id: `${id}-${attempt}`, caseId: id,
-        prompt: fixPrompt({ mode, skip, output: item.message, judgement: item.why, refusals: item.refusals ?? [] }),
+        prompt: fixPrompt({ mode, skip, output: item.message, judgement: item.why, refusals: item.refusals ?? [], how: howToRun(skip) }),
       });
-      log.write({ type: 'fix-ended', id, attempt, status: answer.status, tokens: answer.usage?.output_tokens, ms: answer.ms });
+      log.write({ type: 'fix-ended', id, attempt, status: answer.status, written: answer.usage?.output_tokens, ms: answer.ms, forPerson: forPerson(answer.finalText) });
     }
     await git(dir, 'add', '--all');
     await writeFile(patch, `${await git(dir, 'diff', '--cached', '--binary', base)}\n`);
@@ -229,7 +231,7 @@ export function createSteps({ project, target, log, cases, workDir, parts, dry =
       log.write({ type: 'fix-started', id, mode: 'sonar', attempt, by: 'tirion' });
       const answer = await parts.fix({
         dir: treeOf(id), id: `${id}-sonar-${attempt}`, caseId: id,
-        prompt: `${fixPrompt({ mode, skip, output: '', judgement: why, refusals: (cases.read(id).refusals ?? []).slice(earlier) })}\n\n`
+        prompt: `${fixPrompt({ mode, skip, output: '', judgement: why, refusals: (cases.read(id).refusals ?? []).slice(earlier), how: howToRun(skip) })}\n\n`
           + `The change in this folder already works. SonarQube looked at it and answered ${gate}. Look at it with git diff ${cases.read(id).base}, `
           + 'repair exactly these findings and keep the behaviour. Duplicated lines mean that a block was copied: share it.\n'
           + short(JSON.stringify({ failed, issues }, null, 1)),

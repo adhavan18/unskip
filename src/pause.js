@@ -32,7 +32,7 @@ export function limitFrom(result, now = Date.now) {
 // One failed call says something about that call. Three in a row, on different work, say that nobody is
 // answering, whatever the words are. Then waiting is better than writing off test after test.
 function nobodyAnswers(result, streak, waits, now) {
-  if (result?.status === 'completed') { streak.count = 0; return null; }
+  if (result?.status === 'completed' || result?.asked) { streak.count = 0; return null; }
   streak.count += 1;
   if (streak.count < STREAK || waits >= LONGEST_STREAK_WAIT) return null;
   return { reason: `${streak.count} calls in a row failed: ${String(result?.tail ?? '').trim().slice(-600)}`, until: now() + LOOK_AGAIN };

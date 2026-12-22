@@ -140,6 +140,12 @@ export function facts({ events = [], target = {}, timeZone = 'UTC' } = {}) {
     const run = ran.filter((item) => item.id === pr.id).at(-1);
     decisions.push({ kind: 'pull-request', event: pr, run, question: `Review pull request ${pr.number ?? missing}.` });
   }
+  // A repair that was given up, but not without a question.
+  for (const { id, verdict } of latestFinishes) {
+    const asked = lastFor(log, 'fix-ended', id);
+    if (verdict !== 'unproven' || !asked?.forPerson || latestPrs.some((pr) => pr.id === id)) continue;
+    decisions.push({ kind: 'given-up', event: asked, run: lastFor(log, 'ran', id), question: asked.forPerson });
+  }
   const left = verdicts.map((verdict) => ({
     verdict,
     explanation: rows[verdict],
@@ -154,8 +160,8 @@ export function facts({ events = [], target = {}, timeZone = 'UTC' } = {}) {
     item && String(item.gate).toUpperCase() === 'OK' && item.sha === tests[index].sha);
   const refusalGroups = new Map();
   for (const refusal of pick(log, 'refused')) {
-    for (const reason of refusal.reasons ?? [missing]) {
-      const kind = refusalKind(refusal.by, String(reason));
+    const kinds = new Set((refusal.reasons ?? [missing]).map((reason) => refusalKind(refusal.by, String(reason))));
+    for (const kind of kinds) {
       refusalGroups.set(kind, (refusalGroups.get(kind) ?? 0) + 1);
     }
   }

@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, rm, writeFile, chmod, readFile } from 'node:fs/promises
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { askTirion, fixPrompt, sandboxArgs } from '../src/fixer.js';
+import { askTirion, fixPrompt, sandboxArgs, forPerson } from '../src/fixer.js';
 
 async function fake(dir, body) {
   const script = path.join(dir, 'tirion-fake');
@@ -96,4 +96,11 @@ test('askTirion passes the chosen account and model on', async () => {
     const result = await askTirion({ dir: root, repoGit: root, prompt: 'x', id: 'x', outDir: root, tirion: script, sandbox: false, profile: 'claude-plan', model: 'some-model' });
     assert.match(result.tail, /--build-provider-profile claude-plan --build-base-model some-model/);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('a repair can leave one question for a person', () => {
+  assert.equal(forPerson('Fixed the values.\n\n**For a person:** may the test ignore the row order?\n'), 'may the test ignore the row order?');
+  assert.equal(forPerson('All done.'), undefined);
+  assert.equal(forPerson(undefined), undefined);
+  assert.match(fixPrompt({ mode: 'fix', how: 'Build with `make`' }), /- Build with `make`\n- If the test cannot pass/);
 });

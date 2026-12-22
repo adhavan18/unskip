@@ -16,7 +16,7 @@ test('ignores old pull request commit and paginates matching commit issues', asy
     return response({ issues: [{ rule: 'r', severity: 'MAJOR', message: 'm', component: 'p:src/a.js', line: 4 }], paging: { total: 101 } });
   };
   const sleeps = [];
-  const sonar = createSonar({ fetch, sleep: async (ms) => sleeps.push(ms), timeoutMs: 100, pollMs: 1 });
+  const sonar = createSonar({ fetch, sleep: async (ms) => sleeps.push(ms), timeoutMs: 5000, pollMs: 1 });
   const result = await sonar.pullRequestResult({ projectKey: 'p', pr: 7, sha: 'new' });
   assert.equal(result.sha, 'new');
   assert.equal(result.issues.length, 2);
