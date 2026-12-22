@@ -3,11 +3,11 @@ const UNITS = { d: 24 * 60 * 60 * 1000, h: 60 * 60 * 1000, m: 60 * 1000, s: 1000
 const LIMIT = /usage\s+limit|rate\s+limit|too\s+many\s+requests|(?:status|http)\s+429|allowance[^\n]{0,60}used\s+up|out\s+of\s+quota/i;
 
 function resetTime(text, now) {
-  const at = /try\s+again\s+at\s+([^\n.;]+)/i.exec(text);
+  const at = /try again at ([^\n.;]+)/i.exec(text);
   if (at) return Date.parse(at[1].trim());
-  const inside = /resets\s+in\s+((?:\d+\s?[dhms]\s?)+)/i.exec(text);
+  const inside = /resets in ([\d dhms]+)/i.exec(text);
   if (!inside) return Number.NaN;
-  return [...inside[1].matchAll(/(\d+)\s?([dhms])/g)].reduce((sum, [, count, unit]) => sum + count * UNITS[unit], now);
+  return [...inside[1].matchAll(/(\d+) ?([dhms])/g)].reduce((sum, [, count, unit]) => sum + count * UNITS[unit], now);
 }
 
 // Waits for the reset, but looks again every 15 minutes: another account may be signed in by then.
