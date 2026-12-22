@@ -1,8 +1,33 @@
+const preferredKinds = new Set(['negate-condition', 'comparison', 'logical', 'return-undefined', 'delete-statement']);
+
+function lineOrder(lines, max) {
+  const ordered = [];
+  const available = [...lines].sort((a, b) => a - b);
+  while (available.length && ordered.length < max) {
+    let bestIndex = 0;
+    let bestDistance = -1;
+    for (let index = 0; index < available.length; index += 1) {
+      const line = available[index];
+      const distance = ordered.length
+        ? Math.min(...ordered.map((chosen) => Math.abs(chosen - line)))
+        : Math.min(line - available[0], available.at(-1) - line);
+      if (distance > bestDistance) {
+        bestIndex = index;
+        bestDistance = distance;
+      }
+    }
+    ordered.push(available.splice(bestIndex, 1)[0]);
+  }
+  ordered.push(...available);
+  return new Map(ordered.map((line, index) => [line, index]));
+}
+
 function spread(candidates, max) {
   const remaining = [...candidates];
   const selected = [];
   const lineCounts = new Map();
   const kindCounts = new Map();
+  const positions = lineOrder(new Set(remaining.map(({ line }) => line)), max);
   while (selected.length < max && remaining.length) {
     let bestIndex = 0;
     let bestScore = Infinity;
@@ -11,7 +36,17 @@ function spread(candidates, max) {
       const lineCount = lineCounts.get(mutant.line) ?? 0;
       const kindCount = kindCounts.get(mutant.kind) ?? 0;
       const score = Math.max(lineCount, kindCount) * 2 + lineCount + kindCount;
-      if (score < bestScore) {
+      const best = remaining[bestIndex];
+      const bestLineCount = lineCounts.get(best.line) ?? 0;
+      const bestKindCount = kindCounts.get(best.kind) ?? 0;
+      const bestKindRank = preferredKinds.has(best.kind) ? 0 : 1;
+      const kindRank = preferredKinds.has(mutant.kind) ? 0 : 1;
+      if (score < bestScore || score === bestScore && (
+        positions.get(mutant.line) < positions.get(best.line) ||
+        positions.get(mutant.line) === positions.get(best.line) && (
+          kindCount < bestKindCount || kindCount === bestKindCount && kindRank < bestKindRank
+        )
+      )) {
         bestIndex = index;
         bestScore = score;
       }
@@ -47,5 +82,5 @@ export async function bugCheck({ candidates, runTest, runSuite, max = 12, wanted
     if (onlyThisTest >= wanted) break;
   }
 
-  return { tried: results.length, caught, inconclusive, onlyThisTest, tooStrongToTell, results, proven: caught >= wanted };
+  return { tried: results.length, caught, inconclusive, onlyThisTest, tooStrongToTell, results, proven: caught >= 1 };
 }

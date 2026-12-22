@@ -29,10 +29,10 @@ async function projectEnvFiles(root) {
 
 async function exists(target) { try { await lstat(target); return true; } catch { return false; } }
 
-export async function askTirion({ dir, repoGit, prompt, id, outDir, tirion = 'tirion', timeoutMs = 1_200_000, maxRequests = 40, sandbox = true, onStart = () => {} }) {
+export async function askTirion({ dir, repoGit, prompt, id, outDir, tirion = 'tirion', timeoutMs = 1_200_000, maxRequests = 40, sandbox = true, access = 'workspace', permissionMode = 'allow-and-record', signal, onStart = () => {} }) {
   await mkdir(outDir, { recursive: true });
   const resultFile = path.join(outDir, `${id}.json`);
-  const args = ['--prompt', prompt, '--cd', dir, '--timeout', String(Math.ceil(timeoutMs / 1000)), '--access', 'workspace', '--prompt-permission-mode', 'allow-and-record', '--shell-sandbox', 'external', '--max-model-requests', String(maxRequests), '--in-process', '--no-memory-auto-save', '--format', 'result-json', '--result-file', resultFile];
+  const args = ['--prompt', prompt, '--cd', dir, '--timeout', String(Math.ceil(timeoutMs / 1000)), '--access', access, '--prompt-permission-mode', permissionMode, '--shell-sandbox', 'external', '--max-model-requests', String(maxRequests), '--in-process', '--no-memory-auto-save', '--format', 'result-json', '--result-file', resultFile];
   let command = tirion;
   if (sandbox) {
     const home = os.homedir();
@@ -47,9 +47,13 @@ export async function askTirion({ dir, repoGit, prompt, id, outDir, tirion = 'ti
   }
   const child = spawn(command, args, { cwd: dir, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? os.homedir(), LANG: process.env.LANG ?? 'C', TERM: process.env.TERM ?? 'dumb' } });
   onStart(child.pid);
+  const abort = () => { try { process.kill(-child.pid, 'SIGKILL'); } catch {} };
+  if (signal?.aborted) abort();
+  else signal?.addEventListener('abort', abort, { once: true });
   let timedOut = false;
-  child.stdout.setEncoding('utf8').on('data', () => {});
-  child.stderr.setEncoding('utf8').on('data', () => {});
+  let tail = '';
+  child.stdout.setEncoding('utf8').on('data', (chunk) => { tail = (tail + chunk).slice(-8000); });
+  child.stderr.setEncoding('utf8').on('data', (chunk) => { tail = (tail + chunk).slice(-8000); });
   const started = Date.now();
   let timer;
   const outcome = await Promise.race([
@@ -57,15 +61,16 @@ export async function askTirion({ dir, repoGit, prompt, id, outDir, tirion = 'ti
       child.once('error', () => resolve({ exitCode: null, failedToStart: true }));
       child.once('close', (code, signal) => resolve({ exitCode: code ?? (signal === 'SIGTERM' ? 143 : signal === 'SIGINT' ? 130 : null) }));
     }),
-    new Promise((resolve) => { timer = setTimeout(() => { timedOut = true; try { child.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); } resolve({ exitCode: 143 }); }, timeoutMs); }),
+    new Promise((resolve) => { timer = setTimeout(() => { timedOut = true; try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill('SIGKILL'); } resolve({ exitCode: 143 }); }, timeoutMs); }),
   ]);
   clearTimeout(timer);
+  signal?.removeEventListener('abort', abort);
   if (timedOut) await new Promise((resolve) => child.once('close', resolve));
-  if (outcome.failedToStart) return { status: 'no-result', exitCode: null, sessionId: null, finalText: '', usage: null, ms: Date.now() - started, retryable: false };
+  if (outcome.failedToStart) return { status: 'no-result', exitCode: null, sessionId: null, finalText: '', usage: null, tail, ms: Date.now() - started, retryable: false };
   let parsed;
   try { parsed = resultValue(await readFile(resultFile, 'utf8')); }
-  catch { return { status: 'no-result', exitCode: outcome.exitCode, sessionId: null, finalText: '', usage: null, ms: Date.now() - started, retryable: [75, 143].includes(outcome.exitCode) }; }
-  return { ...parsed, exitCode: outcome.exitCode, ms: Date.now() - started, retryable: [75, 143].includes(outcome.exitCode) };
+  catch { return { status: 'no-result', exitCode: outcome.exitCode, sessionId: null, finalText: '', usage: null, tail, ms: Date.now() - started, retryable: [75, 143].includes(outcome.exitCode) }; }
+  return { ...parsed, exitCode: outcome.exitCode, tail, ms: Date.now() - started, retryable: [75, 143].includes(outcome.exitCode) };
 }
 
 export function fixPrompt({ mode, skip, output, judgement, refusals = [] }) {

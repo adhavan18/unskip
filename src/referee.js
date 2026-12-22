@@ -1,0 +1,130 @@
+import { readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { run } from './exec.js';
+import { changes } from './worktree.js';
+import { checkDiff } from './rules.js';
+import { runNamed } from './runner.js';
+import { runSuite, regressions } from './suite.js';
+import { linesOnlyThisTestRuns } from './coverage.js';
+import { mutants, applyMutant, stillParses } from './mutants.js';
+import { sandboxArgv } from './sandbox.js';
+import { bugCheck } from './bugcheck.js';
+import { glob } from 'node:fs/promises';
+
+async function snapshots(dir, base, files) {
+  const before = new Map();
+  const after = new Map();
+  for (const item of files) {
+    const file = item.path;
+    try {
+      const result = await run(['git', 'show', `${base}:${file}`], { cwd: dir });
+      if (result.code === 0) before.set(file, result.stdout);
+    } catch {}
+    try { after.set(file, await readFile(path.join(dir, file), 'utf8')); } catch {}
+  }
+  return { before, after };
+}
+
+async function exampleLocation(dir, target, line) {
+  const before = line.before?.trim() ?? '';
+  if (before.length <= 12) return line;
+  const roots = target.productPaths?.length ? target.productPaths : ['src/'];
+  const matches = [];
+  for (const root of roots) {
+    const pattern = path.isAbsolute(root) ? path.join(root, '**/*') : path.join(dir, root, '**/*');
+    for await (const file of glob(pattern, { nodir: true })) {
+      let content;
+      try { content = await readFile(file, 'utf8'); } catch { continue; }
+      const lines = content.split(/\r?\n/);
+      for (let index = 0; index < lines.length; index += 1) {
+        if (lines[index].trim() === before) matches.push({ file, line: index + 1 });
+      }
+    }
+  }
+  return matches.length === 1 ? { ...line, file: path.relative(dir, matches[0].file).split(path.sep).join('/'), line: matches[0].line } : line;
+}
+
+export async function referee({ dir, skip, target, mode, base, baseline, deps = {} }) {
+  const getChanges = deps.changes ?? changes;
+  const check = deps.checkDiff ?? checkDiff;
+  const buildRun = deps.run ?? run;
+  const named = deps.runNamed ?? runNamed;
+  const suiteRun = deps.runSuite ?? runSuite;
+  const compare = deps.regressions ?? regressions;
+  const coverage = deps.linesOnlyThisTestRuns ?? linesOnlyThisTestRuns;
+  const mutate = deps.mutants ?? mutants;
+  const apply = deps.applyMutant ?? applyMutant;
+  const checkMutants = deps.bugCheck ?? bugCheck;
+  const changed = await getChanges(dir, base);
+  const maps = deps.snapshots ? await deps.snapshots(dir, base, changed.files) : await snapshots(dir, base, changed.files);
+  const diff = check({ ...maps, files: changed.files, skip, mode, protectedPaths: target.protectedPaths });
+  if (!diff.ok) return { ok: false, reasons: diff.reasons, bugCheck: null };
+  const buildCommand = [...target.build];
+  const built = await buildRun(sandboxArgv(buildCommand, { dir, env: target.env, path: target.path }), { cwd: dir, timeoutMs: target.timeoutMs, env: { ...process.env, ...target.env, PATH: [target.path, process.env.PATH].filter(Boolean).join(path.delimiter) } });
+  if (built.code !== 0 || built.timedOut) return { ok: false, reasons: [`Build failed: ${built.stderr || built.stdout}`], bugCheck: null };
+  const namedResult = await named({ root: dir, skip, target, times: 5 });
+  if (!['passes', 'uses-expect'].includes(namedResult.verdict)) return { ok: false, reasons: [`Named test verdict was ${namedResult.verdict}.`], bugCheck: null };
+  let after = await suiteRun({ root: dir, target });
+  let lost = compare(baseline, after);
+  const unsteady = [];
+  if (lost.length) {
+    const firstLost = lost;
+    after = await suiteRun({ root: dir, target });
+    const secondLost = compare(baseline, after);
+    const repeated = new Set(secondLost);
+    lost = firstLost.filter((item) => repeated.has(item));
+    unsteady.push(...firstLost.filter((item) => !repeated.has(item)));
+    if (lost.length) return { ok: false, reasons: [`Regressions: ${lost.join(', ')}`], bugCheck: null, unsteady };
+  }
+  const builtPath = path.resolve(dir, target.builtFile);
+  const readBuilt = deps.readBuilt ?? ((file) => readFile(file, 'utf8'));
+  const writeBuilt = deps.writeBuilt ?? writeFile;
+  const original = await readBuilt(builtPath);
+  let checked;
+  try {
+    const coverageResult = await coverage({ root: dir, file: skip.file, before: maps.before.get(skip.file), target });
+    const candidates = mutate(original, target.builtFile, { lines: coverageResult.lines });
+    let example = null;
+    const testCatches = new Map();
+    const checkedSuiteSize = after.passed.size;
+    checked = await checkMutants({
+      candidates,
+      max: 8,
+      wanted: 1,
+      runTest: async (mutant) => {
+        const broken = apply(original, mutant);
+        if (!stillParses(broken)) return 'error';
+        await writeBuilt(builtPath, broken);
+        try {
+          const result = await named({ root: dir, skip, target, times: 1 });
+          if (result.verdict === 'fails' && !testCatches.has(mutant.id)) {
+            const beforeLines = original.split(/\r?\n/);
+            const afterLines = broken.split(/\r?\n/);
+            testCatches.set(mutant.id, await exampleLocation(dir, target, { file: target.builtFile, line: mutant.line, before: beforeLines[mutant.line - 1], after: afterLines[mutant.line - 1] }));
+          }
+          return result.verdict === 'fails' ? 'fail' : result.verdict === 'passes' ? 'pass' : 'error';
+        } catch { return 'error'; }
+        finally { await writeBuilt(builtPath, original); }
+      },
+      runSuite: async (mutant) => {
+        await writeBuilt(builtPath, apply(original, mutant));
+        try {
+          const result = await suiteRun({ root: dir, target });
+          const firstLost = compare(baseline, result);
+          if (!firstLost.length) {
+            if (!example && testCatches.has(mutant.id)) example = testCatches.get(mutant.id);
+            return 'pass';
+          }
+          const repeated = compare(baseline, await suiteRun({ root: dir, target }));
+          const repeatedSet = new Set(repeated);
+          const confirmed = firstLost.filter((item) => repeatedSet.has(item));
+          unsteady.push(...firstLost.filter((item) => !repeatedSet.has(item)));
+          return confirmed.length ? 'fail' : 'pass';
+        } catch { return 'error'; }
+        finally { await writeBuilt(builtPath, original); }
+      },
+    });
+    checked = { ...checked, suiteSize: checkedSuiteSize, example, onlyGenerated: coverageResult.onlyGenerated, unsteady };
+  } finally { await writeBuilt(builtPath, original); }
+  return { ok: checked.proven, reasons: checked.proven ? [] : ['Bug check did not prove that the named test catches a mutant.'], bugCheck: checked };
+}

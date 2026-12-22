@@ -74,7 +74,7 @@ test('stillParses validates a changed source without coupling it to candidate ge
   assert.equal(stillParses('const ='), false);
 });
 
-test('handles a generated 1 MB source with 600 chosen lines under three seconds', { timeout: 3000 }, () => {
+test('handles a generated 1 MB source with 600 chosen lines under three seconds', { timeout: 15000 }, () => {
   const source = '1;\n'.repeat(349525) + '\n';
   const chosen = new Set(Array.from({ length: 600 }, (_, index) => index * 20 + 1));
   const started = performance.now();

@@ -17,7 +17,12 @@ function findCase(xml, skip, position = 1) {
 async function runTest({ root, skip, target, times, sandbox, enable }) {
   const sourcePath = path.resolve(root, skip.file);
   const original = await readFile(sourcePath, 'utf8');
-  const tests = findTests(original, skip.file).filter((item) => item.title === skip.title && JSON.stringify(item.parents) === JSON.stringify(skip.parents));
+  const allTests = findTests(original, skip.file);
+  if (skip.kind === 'suite') {
+    const testsInBlock = allTests.filter((item) => item.parents.slice(0, skip.parents.length + 1).join('\\0') === [...skip.parents, skip.title].join('\\0'));
+    return { id: skip.id, runs: [], verdict: 'whole-block', tests: testsInBlock.length };
+  }
+  const tests = allTests.filter((item) => item.title === skip.title && JSON.stringify(item.parents) === JSON.stringify(skip.parents));
   const selected = tests.find((item) => item.id === skip.id) ?? tests.find((item) => item.line === skip.line);
   if (!selected) throw new Error(`Could not locate test ${skip.title} in ${skip.file}`);
   const sameTitlePosition = tests.indexOf(selected) + 1;
@@ -37,13 +42,18 @@ async function runTest({ root, skip, target, times, sandbox, enable }) {
       const command = [...target.command, '--preload', preload, '--reporter=junit', `--reporter-outfile=${junit}`, `./${path.relative(root, runFile).split(path.sep).join('/')}`];
       const argv = sandbox ? sandboxArgv(command, { dir: root, env, path: target.path, binds: [{ path: temp, write: true }, { path: preload, write: false }] }) : command;
       const result = await run(argv, { cwd: root, env: { ...process.env, ...env, PATH: [target.path, process.env.PATH].filter(Boolean).join(path.delimiter) }, timeoutMs: target.timeoutMs });
-      let testCase;
-      try { testCase = findCase(await readFile(junit, 'utf8'), activeSkip, sameTitlePosition); } catch {}
+      let xml;
+      let cases = null;
+      try { xml = await readFile(junit, 'utf8'); cases = readCases(xml); } catch {}
+      const testCase = xml ? findCase(xml, activeSkip, sameTitlePosition) : null;
       let assertions = 0;
       try { assertions = Number(await readFile(countPath, 'utf8')) || 0; } catch {}
-      if (assertions === 0) assertions = Number(`${result.stdout}\\n${result.stderr}`.match(/(\d+) expect\(\) calls/)?.[1] ?? 0);
-      const outcome = result.timedOut ? 'timeout' : testCase?.status === 'skipped' ? 'not-run' : testCase ? (testCase.status === 'failed' ? 'fail' : result.code !== 0 || result.signal ? 'broken-file' : 'pass') : 'broken-file';
-      const message = (testCase?.message || result.stderr || result.stdout).slice(0, 4000);
+      const testSource = original.split(/\r?\n/).slice(selected.line - 1, selected.endLine).join('\n');
+      const usesExpect = /\bexpect\s*\(/.test(testSource);
+      if (usesExpect && assertions === 0) assertions = null;
+      const neighbour = result.code !== 0 || result.signal ? cases?.find((item) => item.status === 'failed' && item !== testCase) : null;
+      const outcome = result.timedOut ? 'timeout' : testCase?.status === 'skipped' || (cases && !testCase && !result.code && !result.signal) ? 'unreachable' : testCase ? (testCase.status === 'failed' ? 'fail' : neighbour ? 'breaks-neighbour' : result.code !== 0 || result.signal ? 'broken-file' : 'pass') : 'broken-file';
+      const message = (neighbour ? `Neighbour test failed: ${neighbour.title}` : testCase?.message || result.stderr || result.stdout).slice(0, 4000);
       results.push({ outcome, message, assertions, ms: result.ms });
       if (index > 0 && outcome !== results[0].outcome) {
         while (results.length < times) results.push({ outcome: 'not-run', message: '', assertions: 0, ms: 0 });
@@ -57,8 +67,10 @@ async function runTest({ root, skip, target, times, sandbox, enable }) {
   const outcomes = results.map((item) => item.outcome);
   let verdict = 'not-run';
   if (outcomes.length && outcomes.some((outcome) => outcome !== outcomes[0])) verdict = 'flaky';
-  else if (outcomes.length && outcomes.every((outcome) => outcome === 'pass')) verdict = results.some((item) => item.assertions === 0) ? 'hollow' : 'passes';
+  else if (outcomes.length && outcomes.every((outcome) => outcome === 'pass')) verdict = results.some((item) => item.assertions === null) ? 'uses-expect' : results.some((item) => item.assertions === 0) ? 'hollow' : 'passes';
   else if (outcomes.length && outcomes.every((outcome) => outcome === 'fail')) verdict = 'fails';
+  else if (outcomes.length && outcomes.every((outcome) => outcome === 'unreachable')) verdict = 'unreachable';
+  else if (outcomes.length && outcomes.every((outcome) => outcome === 'breaks-neighbour')) verdict = 'breaks-neighbour';
   return { id: skip.id, runs: results, verdict };
 }
 

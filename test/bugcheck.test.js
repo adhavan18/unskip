@@ -12,10 +12,34 @@ test('counts caught mutants and stops when wanted are caught only by the named t
     runSuite: async (mutant) => { seenSuite.push(mutant.id); return 'pass'; },
     wanted: 2,
   });
-  assert.deepEqual(seenSuite, ['a', 'b']);
+  assert.deepEqual(seenSuite, ['b', 'a']);
   assert.equal(result.tried, 2);
   assert.equal(result.caught, 2);
   assert.equal(result.onlyThisTest, 2);
+  assert.equal(result.proven, true);
+});
+
+test('continues past mutants also caught by the suite until wanted is met', async () => {
+  const result = await bugCheck({
+    candidates: [candidate('shared', 1), candidate('unique', 2)],
+    wanted: 1,
+    runTest: async () => 'fail',
+    runSuite: async (mutant) => mutant.id === 'shared' ? 'fail' : 'pass',
+  });
+  assert.equal(result.tried, 2);
+  assert.equal(result.caught, 2);
+  assert.equal(result.onlyThisTest, 1);
+  assert.equal(result.proven, true);
+});
+
+test('proven means at least one mutant was caught, even when wanted is higher', async () => {
+  const result = await bugCheck({
+    candidates: [candidate('caught', 1), candidate('missed', 2)],
+    wanted: 2,
+    runTest: async (mutant) => mutant.id === 'caught' ? 'fail' : 'pass',
+    runSuite: async () => 'fail',
+  });
+  assert.equal(result.caught, 1);
   assert.equal(result.proven, true);
 });
 
@@ -45,7 +69,7 @@ test('suite failures mean another test caught it; suite timeout and error are to
   assert.equal(result.caught, 3);
   assert.equal(result.onlyThisTest, 0);
   assert.equal(result.tooStrongToTell, 2);
-  assert.equal(result.results[0].suite, 'fail');
+  assert.equal(result.results.find(({ mutant }) => mutant.id === '0').suite, 'fail');
 });
 
 test('selects across lines and kinds, limits attempts, and exhausts without a proof', async () => {
@@ -62,9 +86,21 @@ test('selects across lines and kinds, limits attempts, and exhausts without a pr
     runSuite: async () => 'pass',
   });
   assert.equal(result.tried, 4);
-  assert.deepEqual(attempted, ['a', 'e', 'f', 'b']);
+  assert.equal(new Set(attempted).size, 4);
+  assert.deepEqual(attempted.slice(0, 3), ['d', 'c', 'f']);
+  assert.equal(new Set(candidates.filter(({ id }) => attempted.slice(0, 3).includes(id)).map(({ line }) => line)).size, 3);
   assert.equal(result.proven, false);
   assert.equal(result.results.length, 4);
+});
+
+test('prefers strong mutation kinds over numeric and boolean mutations', async () => {
+  const result = await bugCheck({
+    candidates: [candidate('boolean', 1, 'boolean'), candidate('number', 1, 'number-plus-one'), candidate('compare', 1, 'comparison')],
+    max: 1,
+    runTest: async () => 'pass',
+    runSuite: async () => 'pass',
+  });
+  assert.equal(result.results[0].mutant.id, 'compare');
 });
 
 test('max can be zero and default max and wanted are applied', async () => {

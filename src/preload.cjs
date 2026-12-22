@@ -8,6 +8,7 @@ const file = process.env.UNSKIP_FILE;
 const from = Number(process.env.UNSKIP_FROM);
 const to = Number(process.env.UNSKIP_TO);
 const output = process.env.UNSKIP_OUT;
+Error.stackTraceLimit = Math.max(Error.stackTraceLimit ?? 0, 32);
 let count = Number(fs.existsSync(output) ? fs.readFileSync(output, 'utf8') : 0) || 0;
 
 function inTarget() {
@@ -59,13 +60,4 @@ require('node:assert/strict');
 require('assert/strict');
 syncBuiltinESMExports();
 
-if (typeof globalThis.expect === 'function') {
-  const originalExpect = globalThis.expect;
-  globalThis.expect = function (...args) {
-    const result = Reflect.apply(originalExpect, this, args);
-    for (const key of Reflect.ownKeys(result)) {
-      if (typeof result[key] === 'function') result[key] = counted(result[key]);
-    }
-    return result;
-  };
-}
+

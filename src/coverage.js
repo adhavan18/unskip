@@ -1,11 +1,9 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { run } from './exec.js';
 import { sandboxArgv } from './sandbox.js';
-import { readCases } from './junit.js';
-
-function escapeRegex(text) { return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 
 function matchingLcov(content, builtFile) {
   const expected = builtFile.replaceAll('\\', '/');
@@ -21,28 +19,51 @@ function matchingLcov(content, builtFile) {
   return lines;
 }
 
-async function runCoverage({ root, file, title, target, temp, label, sandbox, junit = false }) {
+async function runCoverage({ root, file, target, temp, label, sandbox }) {
   const dir = path.join(temp, label);
   const name = path.join(dir, 'lcov.info');
-  const junitPath = path.join(dir, 'results.xml');
-  const command = [...target.command, '--coverage', '--coverage-reporter=lcov', `--coverage-dir=${dir}`, ...(junit ? ['--reporter=junit', `--reporter-outfile=${junitPath}`] : []), '-t', title, `./${file}`];
+  const command = [...target.command, '--coverage', '--coverage-reporter=lcov', `--coverage-dir=${dir}`, `./${file}`];
   const argv = sandbox ? sandboxArgv(command, { dir: root, binds: [{ path: temp, write: true }], env: target.env, path: target.path }) : command;
   await run(argv, { cwd: root, env: { ...process.env, ...target.env, PATH: [target.path, process.env.PATH].filter(Boolean).join(path.delimiter) }, timeoutMs: target.timeoutMs });
   try {
     const lines = matchingLcov(await readFile(name, 'utf8'), target.builtFile);
-    return { lines, cases: junit ? readCases(await readFile(junitPath, 'utf8')) : [] };
+    if (!lines.size) throw new Error(`Coverage run ${label} has no lines for ${target.builtFile}`);
+    return lines;
   } catch (error) { throw new Error(`Coverage run ${label} did not produce required output: ${error.message}`, { cause: error }); }
 }
 
-export async function linesOnlyThisTestRuns({ root, file, parents, title, target, sandbox = true }) {
-  const temp = await mkdtemp(path.join(os.tmpdir(), 'unskip-coverage-'));
-  try {
-    const fullTitle = [...parents, title].join(' ');
-    const only = await runCoverage({ root, file, title: `^${escapeRegex(fullTitle)}$`, target, temp, label: 'only', sandbox, junit: true });
-    if (only.cases.length !== 1 || only.cases[0].file !== file || only.cases[0].title !== title || JSON.stringify(only.cases[0].parents) !== JSON.stringify(parents)) {
-      throw new Error(`Coverage only run did not run exactly ${file}: ${fullTitle}`);
+async function generatedLines(root, target) {
+  const files = target.generated ?? [];
+  const lines = new Set();
+  for (const file of files) {
+    for (const line of (await readFile(path.resolve(root, file), 'utf8')).split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (trimmed.length > 3) lines.add(trimmed);
     }
-    const none = await runCoverage({ root, file, title: '(?!)', target, temp, label: 'none', sandbox });
-    return new Set([...only.lines].filter((line) => !none.lines.has(line)));
-  } finally { await rm(temp, { recursive: true, force: true }); }
+  }
+  return lines;
+}
+
+export async function linesOnlyThisTestRuns({ root, file, before, target, sandbox = true }) {
+  const temp = await mkdtemp(path.join(os.tmpdir(), 'unskip-coverage-'));
+  const source = path.resolve(root, file);
+  const copy = path.join(path.dirname(source), `${path.basename(source, path.extname(source))}.without-${randomUUID()}${path.extname(source)}`);
+  try {
+    const withTest = await runCoverage({ root, file, target, temp, label: 'with-test', sandbox });
+    await writeFile(copy, before);
+    const withoutFile = path.relative(root, copy).split(path.sep).join('/');
+    const withoutTest = await runCoverage({ root, file: withoutFile, target, temp, label: 'without-test', sandbox });
+    const lines = new Set([...withTest].filter((line) => !withoutTest.has(line)));
+    if (!target.generated?.length) return { lines, onlyGenerated: false };
+    const builtLines = (await readFile(path.resolve(root, target.builtFile), 'utf8')).split(/\r?\n/);
+    const generated = await generatedLines(root, target);
+    const filtered = new Set([...lines].filter((line) => {
+      const text = builtLines[line - 1]?.trim() ?? '';
+      return text.length <= 3 || !generated.has(text);
+    }));
+    return filtered.size ? { lines: filtered, onlyGenerated: false } : { lines, onlyGenerated: true };
+  } finally {
+    await rm(copy, { force: true });
+    await rm(temp, { recursive: true, force: true });
+  }
 }
