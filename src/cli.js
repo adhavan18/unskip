@@ -59,6 +59,11 @@ function writeReport({ name, target, rootDir, runDir = safeNightPath(path.join(r
   console.log(`runs/${name}/report.html`);
 }
 
+export function signInProblem(status, profile) {
+  if (status.timedOut) return 'Tirion did not say in two minutes whether it is signed in. Try again.';
+  return status.code === 0 ? null : `Tirion is not signed in. Run: tirion auth login ${profile}`;
+}
+
 export async function main(argv = process.argv.slice(2), rootDir = root) {
   const { positionals: [command], values } = parseArgs({
     args: argv,
@@ -90,8 +95,9 @@ export async function main(argv = process.argv.slice(2), rootDir = root) {
   }
   if (command === 'report') { writeReport({ name: values.night, target, rootDir, runDir: runsDir }); return 0; }
 
-  const status = await run(['tirion', 'auth', 'status', values.profile], { cwd: rootDir, timeoutMs: 20000 });
-  if (status.code !== 0) throw new Error(`Tirion is not signed in. Run: tirion auth login ${values.profile}`);
+  const status = await run(['tirion', 'auth', 'status', values.profile], { cwd: rootDir, timeoutMs: 2 * 60 * 1000 });
+  const refusal = signInProblem(status, values.profile);
+  if (refusal) throw new Error(refusal);
 
   const repoGit = path.join(path.resolve(rootDir, target.repo), '.git');
   const processes = openProcesses(path.join(rootDir, 'state', 'processes'));

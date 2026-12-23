@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { main } from '../src/cli.js';
+import { main, signInProblem } from '../src/cli.js';
 import { safeNightPath } from '../src/folders.js';
 
 const target = { name: 'sample', repo: 'work/sample', base: 'main', remote: 'origin', github: 'a/b', projectKey: 'a_b', testDir: 'test', build: ['node'], builtFile: 'dist.js', command: ['node'], suite: ['test/*.js'], path: 'bin', env: {}, timeoutMs: 1000, protectedPaths: [] };
@@ -53,4 +53,10 @@ test('CLI makes a report for a valid target name', async () => {
     assert.match(await readFile(path.join(env.root, 'runs', 'night-1', 'report.html'), 'utf8'), /sample/);
     assert.match(await readFile(path.join(env.root, 'runs', 'night-1', 'report.md'), 'utf8'), /sample/);
   } finally { await env.cleanup(); }
+});
+
+test('a slow sign-in check is not reported as signed out', () => {
+  assert.equal(signInProblem({ code: 0, timedOut: false }, 'p'), null);
+  assert.match(signInProblem({ code: 1, timedOut: false }, 'p'), /not signed in.*login p/);
+  assert.match(signInProblem({ code: null, timedOut: true }, 'p'), /did not say/);
 });
