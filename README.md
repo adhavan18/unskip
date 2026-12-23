@@ -72,7 +72,9 @@ times are indian time, 22 to 23 december. the log has utc.
 
 no finished step was done twice and no change was merged twice.
 
-what we changed because of this night: the crew now cleans up after tirion ([16](https://github.com/adhavan18/unskip/pull/16)), does not try again when a test checks nothing (105 of the 171 refusals), and asks sonarqube about the whole branch at the end ([17](https://github.com/adhavan18/unskip/pull/17)). that last one is there because 57 small pull requests were all green and `main` was not: sonarqube skips its rule on copied lines for very small changes, and they added up to 5.2%.
+what we changed because of this night: the crew now cleans up after tirion ([16](https://github.com/adhavan18/unskip/pull/16)), does not try again when a test checks nothing (105 of the 171 refusals), and asks sonarqube about the whole branch at the end ([17](https://github.com/adhavan18/unskip/pull/17)). that last one is there because 57 small pull requests were all green and `main` was not: sonarqube skips its rule on copied lines for very small changes, and they added up to 5.2%. we brought `main` back to 2.8% by hand the next morning ([pull 75](https://github.com/adhavan18/alasql/pull/75)).
+
+following this readme on a fresh clone that morning showed one more mistake: every test was refused there, because git counted a linked `node_modules` as a change. our own folder had a rule for that, added by hand. now the crew adds it itself ([19](https://github.com/adhavan18/unskip/pull/19)).
 
 `runs/2026-12-22` is an earlier start of about seven minutes.
 
