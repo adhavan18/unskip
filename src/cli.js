@@ -7,6 +7,7 @@ import { run } from './exec.js';
 import { askTirion } from './fixer.js';
 import { createGitHub } from './github.js';
 import { history } from './history.js';
+import { dropTirionCache } from './leftovers.js';
 import { atMost } from './lock.js';
 import { readLog } from './log.js';
 import { gateAndMerge } from './merger.js';
@@ -128,6 +129,7 @@ export async function main(argv = process.argv.slice(2), rootDir = root) {
       processes, runSkip, runSuite, history, referee, prepareReleases,
       fix: ({ dir, id, prompt }) => fixers(() => patiently(() => askOnce({ dir, id, prompt, binPath: target.path }))),
       patiently: online, findMerged: github.findMerged,
+      cleanUp: (dir) => dropTirionCache({ dir, run: (argv) => run(argv, { cwd: rootDir, timeoutMs: 60000 }) }),
       gateAndMerge: (options) => gateAndMerge({ ...options, github, sonar }),
     },
   });

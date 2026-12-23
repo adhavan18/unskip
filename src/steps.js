@@ -298,6 +298,8 @@ export function createSteps({ project, target, log, cases, workDir, parts, dry =
     const { verdict, reason, finished } = cases.read(id);
     if (!finished) log.write({ type: 'finished', id, verdict, reason: reason ?? '' });
     cases.save(id, { finished: true });
+    // The answer about the test stands, whether or not the cleaning works.
+    await parts.cleanUp?.(treeOf(id)).catch((error) => log.write({ type: 'error', id, step: 'clean-up', message: short(error.message, 500) }));
     return { verdict };
   }
 

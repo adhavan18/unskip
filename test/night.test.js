@@ -378,3 +378,17 @@ test('the reviewer does not see files that test runs left behind', async () => {
     assert.doesNotMatch(seen[0], /left\.db/);
   } finally { await fixture.cleanup(); }
 });
+
+test('the leftovers of a finished test are cleaned up, and a failed clean-up changes nothing', async () => {
+  const fixture = await tinyProject();
+  try {
+    const cleaned = [];
+    const parts = { ...setupParts(), cleanUp: async (dir) => { cleaned.push(path.basename(dir)); throw new Error('in use'); } };
+    await run(fixture, parts);
+    const lines = await events(fixture);
+    const finished = lines.filter((item) => item.type === 'finished');
+    assert.deepEqual(cleaned, finished.map((item) => item.id));
+    assert.equal(finished[0].verdict, 'merged');
+    assert.equal(lines.find((item) => item.step === 'clean-up').message, 'in use');
+  } finally { await fixture.cleanup(); }
+});
