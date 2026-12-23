@@ -10,7 +10,7 @@ import { history } from './history.js';
 import { dropTirionCache } from './leftovers.js';
 import { atMost } from './lock.js';
 import { readLog } from './log.js';
-import { gateAndMerge } from './merger.js';
+import { failedConditions, gateAndMerge } from './merger.js';
 import { runNight } from './night.js';
 import { answered, withPauses } from './pause.js';
 import { openProcesses } from './processes.js';
@@ -129,6 +129,10 @@ export async function main(argv = process.argv.slice(2), rootDir = root) {
       processes, runSkip, runSuite, history, referee, prepareReleases,
       fix: ({ dir, id, prompt }) => fixers(() => patiently(() => askOnce({ dir, id, prompt, binPath: target.path }))),
       patiently: online, findMerged: github.findMerged,
+      branchGate: async (sha) => {
+        const result = await sonar.mainResult({ projectKey: target.projectKey, sha });
+        return { gate: result.gate, failed: failedConditions(result) };
+      },
       cleanUp: (dir) => dropTirionCache({ dir, run: (argv) => run(argv, { cwd: rootDir, timeoutMs: 60000 }) }),
       gateAndMerge: (options) => gateAndMerge({ ...options, github, sonar }),
     },

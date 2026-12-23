@@ -112,6 +112,7 @@ export function renderMarkdown(data) {
     `${safe(data.project)} · ${safe(data.date)} · night shift report`, '', `# ${headline}`,
     ...(alone ? ['', alone] : []),
     ...(data.allSonarPassed ? ['', 'SonarQube passed every merged change.'] : []),
+    ...(data.branchSaid ? ['', `SonarQube does not pass the branch as a whole: ${safe(data.branchSaid)}.`] : []),
     '', '## Your call', calls.length ? calls.join('\n') : 'Nothing needs a decision.',
     '', '## Back at work', back || 'Nothing merged.', extra,
     '', '## What went wrong', wrong.length ? wrong.join('\n') : 'Nothing recorded.',

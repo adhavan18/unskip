@@ -355,3 +355,11 @@ test('tests of one file that ask the same thing are one question, and the most u
   assert.match(report.markdown, /test\/a\.js:1, the same for 1 more test in this file/);
   assert.match(report.markdown, /- one \(test\/a\.js:1\): other tests broke/);
 });
+
+test('a branch that fails although every change passed is reported', () => {
+  const report = (gate) => buildReport({ events: [{ type: 'branch-gate', gate, failed: ['new_duplicated_lines_density 5.2, limit 3'] }] });
+  const words = /SonarQube does not pass the branch as a whole: copied lines in percent 5\.2, limit 3\./;
+  assert.match(report('ERROR').markdown, words);
+  assert.match(report('ERROR').html, words);
+  assert.doesNotMatch(report('OK').markdown, words);
+});

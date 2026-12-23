@@ -185,6 +185,8 @@ export function facts({ events = [], target = {}, timeZone = 'UTC' } = {}) {
   const mergedSonar = tests.map((item) => sonar.filter((entry) => entry.id === item.id).at(-1));
   const allSonarPassed = tests.length > 0 && mergedSonar.every((item, index) =>
     item && String(item.gate).toUpperCase() === 'OK' && item.sha === tests[index].sha);
+  const branch = pick(log, 'branch-gate').at(-1);
+  const branchSaid = branch?.gate === 'ERROR' ? sonarSaid(branch) : undefined;
   const refusalGroups = new Map();
   for (const refusal of pick(log, 'refused')) {
     const kinds = new Set((refusal.reasons ?? [missing]).map((reason) => refusalKind(refusal.by, String(reason))));
@@ -222,7 +224,7 @@ export function facts({ events = [], target = {}, timeZone = 'UTC' } = {}) {
     startTime: time(startMs, timeZone), endTime: time(endMs, timeZone), date: dateWords(startMs, timeZone),
     awake: length(span === undefined ? undefined : Math.max(0, span - pauseMs - stopMs)), stops, pauses, waits, merged: enrichedTests,
     revived: tests.filter((item) => item.revived), fixes: tests.filter((item) => item.realFix), decisions,
-    left, allSonarPassed, refusals: [...refusalGroups].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count), sonarFailures,
+    left, allSonarPassed, branchSaid, refusals: [...refusalGroups].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count), sonarFailures,
     errors: pick(log, 'error'), firstExample: first?.example,
     otherTests: suiteCheck?.suiteSize, alone,
     commit: start?.commit ?? missing, modelAnswers: modelCallEvents.length
