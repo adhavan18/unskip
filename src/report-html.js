@@ -226,6 +226,7 @@ summary { cursor: pointer; }
   <h1>${esc(headline)}</h1>
   ${alone}
   ${data.allSonarPassed ? '<p>SonarQube passed every merged change.</p>' : ''}
+  ${data.branchSaid ? `<p>SonarQube does not pass the branch as a whole: ${esc(data.branchSaid)}.</p>` : ''}
   <h2>The night</h2>
   ${timeline(data)}
   <h2>Your call</h2>

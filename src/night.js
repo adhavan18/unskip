@@ -63,6 +63,17 @@ async function makePlan({ file, project, target, options, parts, log, ledger }) 
   return plan;
 }
 
+// SonarQube lets some rules pass for very small changes. Many small merges can still add up to a branch that fails.
+async function checkBranch({ parts, project, log, merged }) {
+  if (!parts.branchGate || !merged) return;
+  try {
+    const { base } = await project.refresh();
+    log.write({ type: 'branch-gate', commit: base, ...await parts.branchGate(base) });
+  } catch (error) {
+    log.write({ type: 'error', step: 'branch-gate', message: String(error.message).slice(0, 500) });
+  }
+}
+
 // The list is done but the shift is not: look for tests that somebody switched off meanwhile.
 async function keepWatch({ until, project, target, log, plan, handle, planFile }) {
   if (!until || Date.now() >= until) return;
@@ -178,6 +189,7 @@ export async function runNight({ root, name, target, options = {}, parts, model 
       await handle({ skip });
     });
     await keepWatch({ until: options.until, project, target, log, plan, handle, planFile: path.join(stateDir, 'plan.json') });
+    await checkBranch({ parts, project, log, merged: plan.some(({ skip }) => cases.read(skip.id).merged) });
     log.write({ type: 'night-end', finished: plan.length });
   } finally {
     process.removeListener('SIGTERM', stop);

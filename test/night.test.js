@@ -407,3 +407,17 @@ test('a repaired test that checks nothing is not tried again', async () => {
     assert.equal((await events(fixture)).find((item) => item.type === 'finished').verdict, 'hollow');
   } finally { await fixture.cleanup(); }
 });
+
+test('the branch as a whole is checked after the merges, and never stops the night', async () => {
+  const fixture = await tinyProject();
+  try {
+    const failed = ['new_duplicated_lines_density 5.2, limit 3'];
+    const asked = [];
+    await run(fixture, { ...setupParts(), branchGate: async (sha) => { asked.push(sha); return { gate: 'ERROR', failed }; } });
+    const lines = await events(fixture);
+    const gate = lines.find((item) => item.type === 'branch-gate');
+    assert.deepEqual(gate.failed, failed);
+    assert.deepEqual(asked, [gate.commit]);
+    assert.equal(lines.at(-1).type, 'night-end');
+  } finally { await fixture.cleanup(); }
+});

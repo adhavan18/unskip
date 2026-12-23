@@ -1,6 +1,11 @@
 const TWINS = 6;
 const TWIN_WAIT = 2 * 60 * 1000;
 
+// What the gate refused, in the form the report understands.
+export const failedConditions = ({ conditions = [] }) => conditions
+  .filter((condition) => condition.status === 'ERROR')
+  .map((condition) => `${condition.metricKey} ${condition.actualValue}, limit ${condition.errorThreshold}`);
+
 export async function gateAndMerge({ change, sonar, github, fixAgain, recheck, maxRounds = 2, log = () => {} }) {
   const rounds = [];
   const mergedPr = await github.findMerged({ repo: change.repo, branch: change.branch, sha: change.sha });
@@ -40,8 +45,8 @@ export async function gateAndMerge({ change, sonar, github, fixAgain, recheck, m
     if (round > 0) await github.push({ dir: change.dir, branch: change.branch, remote: change.remote });
     const result = await scan();
     const roundResult = { sha, ...(result.sha && result.sha !== sha ? { scanned: result.sha } : {}), gate: result.gate, issues: result.issues ?? [] };
-    const failed = (result.conditions ?? []).filter((condition) => condition.status === 'ERROR');
-    if (failed.length) roundResult.failed = failed.map((condition) => `${condition.metricKey} ${condition.actualValue}, limit ${condition.errorThreshold}`);
+    const failed = failedConditions(result);
+    if (failed.length) roundResult.failed = failed;
     rounds.push(roundResult);
     log('sonar', { number: pr.number, ...roundResult });
     if (result.gate === 'TIMEOUT' || result.gate === 'NONE') {
