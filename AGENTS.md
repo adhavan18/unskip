@@ -1,4 +1,4 @@
-Read SPEC.md first. It wins over anything else.
+Read README.md first. docs/first-plan.md has the reasons behind the design.
 - Plain JavaScript ES modules, Node 22.18+, no TypeScript, no build step. Small files, one job each.
 - Dependencies: only the three @future-agi packages and a JS parser. Never install the @omega scope.
 - Run commands with an argument array, never a shell string. Never print or log environment values.

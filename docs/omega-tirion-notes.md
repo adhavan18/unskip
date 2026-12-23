@@ -1,3 +1,5 @@
+> notes from trying the tools before the build, 21 december.
+
 # Verified by running (Omega 1.9.0, Tirion 0.5.0, WSL, 21 Dec)
 
 ## Omega

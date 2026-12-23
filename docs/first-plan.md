@@ -1,3 +1,5 @@
+> written before the code. it explains why unskip was built this way. some details changed since; the readme says what exists now.
+
 # unskip
 
 Overnight crew that finds out what a project's skipped tests are hiding, and switches back on the ones that deserve it.
