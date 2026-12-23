@@ -158,6 +158,8 @@ export function createSteps({ project, target, log, cases, workDir, parts, dry =
 
   async function check({ id, attempt }) {
     if (await examine(id)) { cases.save(id, { reason: undefined }); return { next: 'review' }; }
+    // It passes without checking anything, and nobody here may change what it checks.
+    if (cases.read(id).reason?.startsWith('The test itself: hollow')) { cases.save(id, { verdict: 'hollow' }); return { next: 'finish' }; }
     // Switching a test on is one word. When that was refused, trying again changes nothing.
     if (attempt < 3 && cases.read(id).mode !== 'revive') return { next: 'again' };
     cases.save(id, { verdict: 'unproven' });
@@ -298,6 +300,8 @@ export function createSteps({ project, target, log, cases, workDir, parts, dry =
     const { verdict, reason, finished } = cases.read(id);
     if (!finished) log.write({ type: 'finished', id, verdict, reason: reason ?? '' });
     cases.save(id, { finished: true });
+    // The answer about the test stands, whether or not the cleaning works.
+    await parts.cleanUp?.(treeOf(id)).catch((error) => log.write({ type: 'error', id, step: 'clean-up', message: short(error.message, 500) }));
     return { verdict };
   }
 

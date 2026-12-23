@@ -317,3 +317,41 @@ test('a repair that was given up leaves its question, and one refusal counts onc
   assert.match(markdown, /May the test ignore the row order\?/);
   assert.match(html, /May the test ignore the row order\?/);
 });
+
+test('crews that wait together are one wait, with its real length', () => {
+  const limit = 'error: quota exhausted; resets in 30m\n  next: tirion --resume abc';
+  const report = buildReport({ events: [
+    { type: 'night-start', at: at('00:00') },
+    { type: 'paused', at: at('01:00'), reason: limit, until: Date.parse(at('01:15')) },
+    { type: 'paused', at: at('01:02'), reason: limit, until: Date.parse(at('01:17')) },
+    { type: 'continued', at: at('01:15') },
+    { type: 'paused', at: at('01:16'), reason: limit, until: Date.parse(at('01:31')) },
+    { type: 'continued', at: at('01:17') },
+    { type: 'continued', at: at('01:31') },
+    { type: 'night-end', at: at('03:00') },
+  ] });
+  assert.equal(report.data.waits.length, 1);
+  assert.equal(report.data.awake, '2 h 29 min');
+  assert.match(report.markdown, /- Waited from 01:00 to 01:31: the model plan's allowance was used up\./);
+  assert.doesNotMatch(report.html + report.markdown, /--resume/);
+});
+
+test('tests of one file that ask the same thing are one question, and the most useful one comes first', () => {
+  const given = (id, line) => [
+    { type: 'ran', id, file: 'test/a.js', line, title: id },
+    { type: 'fix-ended', id, forPerson: 'decide whether the option may be reset.' },
+    { type: 'refused', id, by: 'referee', reasons: ['Regressions: b'] },
+    { type: 'finished', id, verdict: 'unproven', reason: 'Regressions: b' },
+  ];
+  const report = buildReport({ events: [
+    { type: 'ran', id: 'x', file: 'test/x.js', line: 1, title: 'x' },
+    { type: 'judged', id: 'x', verdict: 'wrong-test', question: 'Is this right?' },
+    ...given('one', 1), ...given('two', 2),
+    { type: 'ran', id: 'h', file: 'test/h.js', line: 1, title: 'h' },
+    { type: 'fix-ended', id: 'h', forPerson: 'decide whether no check is enough.' },
+    { type: 'finished', id: 'h', verdict: 'unproven', reason: 'The test itself: hollow.' },
+  ] });
+  assert.deepEqual(report.data.decisions.map((item) => item.question), ['Decide whether the option may be reset.', 'Is this right?']);
+  assert.match(report.markdown, /test\/a\.js:1, the same for 1 more test in this file/);
+  assert.match(report.markdown, /- one \(test\/a\.js:1\): other tests broke/);
+});

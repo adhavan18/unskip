@@ -47,6 +47,7 @@ const rows = {
   unproven: 'There is not enough proof yet.', unfinished: 'The feature is unfinished.', 'wrong-test': 'The test expectation may be wrong.',
   contested: 'The judge read it in two ways',
 };
+const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const pick = (events, type) => events.filter((event) => event.type === type);
 const lastFor = (events, type, id) => events.filter((event) => event.type === type && event.id === id).at(-1);
 const validDate = (date) => Number.isFinite(Date.parse(date));
@@ -70,9 +71,31 @@ function stopsFor(events) {
   return stops;
 }
 
+// Several crews wait at once and look again every quarter of an hour. For the reader that is one wait.
+const CLOSE = 5 * 60 * 1000;
+const waitReason = (text) => (/quota|allowance|limit/i.test(text) ? "the model plan's allowance was used up"
+  : shortReason(String(text ?? missing).split('\n')[0]));
+
+function waitsFor(events) {
+  const waits = [];
+  for (const [index, event] of events.entries()) {
+    if (event.type !== 'paused') continue;
+    const next = events.slice(index + 1).find((item) => item.type === 'continued' || item.type === 'night-end');
+    const start = eventTime(event);
+    const end = typeof event.until === 'number' ? event.until : eventTime(next ?? {});
+    const reason = waitReason(event.reason);
+    const last = waits.at(-1);
+    if (last?.reason === reason && start - last.end <= CLOSE) last.end = Math.max(last.end, end ?? last.end);
+    else waits.push({ reason, start, end });
+  }
+  return waits;
+}
+
 const REFUSALS = [
+  ['The test itself: hollow', 'the test passes but checks nothing'],
   ['The test itself', 'the test still did not pass'],
   ['Regressions', 'other tests broke'],
+  ['Only enabling the named skip', 'it changed more of the test file than allowed'],
   ['It noticed none', 'the test noticed none of the planted bugs'],
   ['Build failed', 'the project no longer built'],
 ];
@@ -94,7 +117,7 @@ function sonarSaid({ issues, failed = [], gate }) {
   return parts.join(', ') || `the gate said ${gate}`;
 }
 
-function refusalKind(by, reason) {
+export function refusalKind(by, reason) {
   if (by === 'reviewer') return 'the reviewer did not trust the change';
   const known = REFUSALS.find(([start]) => reason.startsWith(start));
   if (known) return known[1];
@@ -113,11 +136,8 @@ export function facts({ events = [], target = {}, timeZone = 'UTC' } = {}) {
   const startMs = eventTime(start ?? {}); const endMs = eventTime(end ?? log.at(-1) ?? {});
   const span = startMs !== undefined && endMs !== undefined ? Math.max(0, endMs - startMs) : undefined;
   const pauses = pick(log, 'paused');
-  const pauseMs = pauses.reduce((sum, pause) => {
-    const next = log.slice(log.indexOf(pause) + 1).find((event) => event.type === 'continued' || event.type === 'night-end');
-    const a = eventTime(pause); const b = eventTime(next ?? {});
-    return sum + (a !== undefined && b !== undefined ? Math.max(0, b - a) : 0);
-  }, 0);
+  const waits = waitsFor(log);
+  const pauseMs = waits.reduce((sum, wait) => sum + (wait.start !== undefined && wait.end !== undefined ? Math.max(0, wait.end - wait.start) : 0), 0);
   const stopMs = stops.reduce((sum, stop) => sum + (stop.start !== undefined && stop.end !== undefined ? Math.max(0, stop.end - stop.start) : 0), 0);
   const tests = merged.map((merge) => {
     const run = ran.filter((item) => item.id === merge.id).at(-1);
@@ -140,16 +160,23 @@ export function facts({ events = [], target = {}, timeZone = 'UTC' } = {}) {
     const run = ran.filter((item) => item.id === pr.id).at(-1);
     decisions.push({ kind: 'pull-request', event: pr, run, question: `Review pull request ${pr.number ?? missing}.` });
   }
-  // A repair that was given up, but not without a question.
-  for (const { id, verdict } of latestFinishes) {
-    const asked = lastFor(log, 'fix-ended', id);
-    if (verdict !== 'unproven' || !asked?.forPerson || latestPrs.some((pr) => pr.id === id)) continue;
-    decisions.push({ kind: 'given-up', event: asked, run: lastFor(log, 'ran', id), question: asked.forPerson });
+  // Repairs that were given up, but not without a question. Tests of one file mostly ask the same thing.
+  const askedFor = new Map();
+  for (const { id, verdict, reason } of latestFinishes) {
+    const asked = pick(log, 'fix-ended').filter((item) => item.id === id && item.forPerson).at(-1);
+    if (verdict !== 'unproven' || !asked || latestPrs.some((pr) => pr.id === id)) continue;
+    if (String(reason).startsWith('The test itself: hollow')) continue;
+    const run = lastFor(log, 'ran', id);
+    const known = askedFor.get(run?.file);
+    if (known) known.tests += 1;
+    else askedFor.set(run?.file, { kind: 'given-up', event: asked, run, question: capital(asked.forPerson), tests: 1 });
   }
+  decisions.unshift(...[...askedFor.values()].sort((a, b) => b.tests - a.tests));
   const left = verdicts.map((verdict) => ({
     verdict,
     explanation: rows[verdict],
-    items: latestFinishes.filter((item) => item.verdict === verdict),
+    items: latestFinishes.filter((item) => item.verdict === verdict)
+      .map((item) => ({ ...item, reason: verdict === 'unproven' && item.reason ? refusalKind('', String(item.reason)) : item.reason })),
   })).filter((row) => row.items.length);
   const sonar = pick(log, 'sonar');
   const sonarFailures = sonar
@@ -193,7 +220,7 @@ export function facts({ events = [], target = {}, timeZone = 'UTC' } = {}) {
   return {
     target, project: target.name ?? target.project ?? missing, timeZone, start: start ?? undefined, end: end ?? undefined,
     startTime: time(startMs, timeZone), endTime: time(endMs, timeZone), date: dateWords(startMs, timeZone),
-    awake: length(span === undefined ? undefined : Math.max(0, span - pauseMs - stopMs)), stops, pauses, merged: enrichedTests,
+    awake: length(span === undefined ? undefined : Math.max(0, span - pauseMs - stopMs)), stops, pauses, waits, merged: enrichedTests,
     revived: tests.filter((item) => item.revived), fixes: tests.filter((item) => item.realFix), decisions,
     left, allSonarPassed, refusals: [...refusalGroups].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count), sonarFailures,
     errors: pick(log, 'error'), firstExample: first?.example,
