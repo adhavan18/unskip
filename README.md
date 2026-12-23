@@ -227,7 +227,7 @@ the log is `runs/<night>/night.jsonl`. `report.html` and `report.md` are next to
 ## ai tools used
 
 - **tirion** wrote most modules: scout, runner, planted bugs, diff rules, referee, history, sonarqube and github clients, report. it also does the thinking and the repairs during a run.
-- **claude code** did the idea research, the planning and the reviews, and wrote the omega crew (`crew`, `steps`, `night`, `project`, `cli`). it also helped write this readme.
+- **claude code** did the idea research, the planning and the reviews, and wrote the omega crew (`crew`, `steps`, `night`, `project`, `cli`). it also helped write this readme and edited the demo video.
 
 ## license
 
