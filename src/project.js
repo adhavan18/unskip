@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, symlink } from 'node:fs/promises';
+import { appendFile, lstat, mkdir, readFile, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import { run } from './exec.js';
 import { git, gitOk } from './git.js';
@@ -14,6 +14,16 @@ export async function linkFolders({ from, to, folders = [] }) {
     const there = await lstat(place).then(() => true, () => false);
     if (!there) await symlink(path.join(from, folder), place, 'dir');
   }
+}
+
+// A rule such as `node_modules/` does not cover a link, so git would list each linked folder as a change.
+export async function hideLinks({ repo, folders = [] }) {
+  const file = path.resolve(repo, await git(repo, 'rev-parse', '--git-path', 'info/exclude'));
+  const text = await readFile(file, 'utf8').catch(() => '');
+  const missing = folders.map((folder) => `/${folder}`).filter((rule) => !text.split('\n').includes(rule));
+  if (!missing.length) return;
+  await mkdir(path.dirname(file), { recursive: true });
+  await appendFile(file, `${text && !text.endsWith('\n') ? '\n' : ''}${missing.join('\n')}\n`);
 }
 
 export async function build({ dir, target }) {
@@ -63,6 +73,7 @@ export function createProject({ repo, workDir, target, log, measure = runSuite, 
 
   const refresh = () => lock('write')(async () => {
     await mkdir(workDir, { recursive: true });
+    await hideLinks({ repo, folders: target.link });
     const fetched = await patiently(() => run(['git', 'fetch', '--quiet', target.remote, target.base], { cwd: repo, timeoutMs: FETCH_LIMIT }));
     if (fetched.code !== 0) log.write({ type: 'error', step: 'fetch', message: 'Could not reach the remote. Going on with the local copy.' });
     const commit = await git(repo, 'rev-parse', `refs/remotes/${target.remote}/${target.base}`);
