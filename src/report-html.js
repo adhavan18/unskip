@@ -55,12 +55,8 @@ function timeline(data) {
     if (event.type === 'refused') return `<path d="M${px} 24 l8 15 h-16z" fill="none" stroke="currentColor"/>`;
     return '';
   }).join('');
-  const pauses = data.pauses.map((pause) => {
-    const a = Date.parse(pause.at);
-    const next = data.events.slice(data.events.indexOf(pause) + 1)
-      .find((event) => event.type === 'continued' || event.type === 'night-end');
-    const b = Date.parse(next?.at);
-    if (!Number.isFinite(a) || !Number.isFinite(b)) return '';
+  const pauses = data.waits.map(({ start: a, end: b }) => {
+    if (a === undefined || b === undefined) return '';
     return `<rect x="${x(a)}" y="8" width="${Math.max(2, x(b) - x(a))}" height="36" fill="currentColor" opacity=".12"/>`;
   }).join('');
   const stopLabels = data.stops.map((stop) =>
@@ -120,7 +116,8 @@ export function renderHtml(data) {
       ? ` ${link(item.event.url, `PR ${item.event.number ?? 'not recorded'}`)}` : '';
     const answers = item.kind === 'contested' && Array.isArray(item.event.answers)
       ? item.event.answers.map((answer) => `<br>${esc(answer)}`).join('') : '';
-    return `<li><strong>${esc(name(item))} · ${esc(location(item.run))}</strong><br>` +
+    const others = item.tests > 1 ? ` · the same for ${phrase(item.tests - 1, 'more test')} in this file` : '';
+    return `<li><strong>${esc(name(item))} · ${esc(location(item.run))}</strong>${others}<br>` +
       `${esc(item.question)}` + answers +
       (quote ? `<br><code>${esc(item.event.quote)}</code>` : '') + `${pr ? `<br>${pr}` : ''}</li>`;
   });
@@ -172,7 +169,7 @@ export function renderHtml(data) {
       const outcome = merged ? 'Fixed and merged.' : 'Not merged.';
       return `SonarQube refused ${esc(title)}: ${esc(said)}. ${outcome}`;
     }),
-    ...data.pauses.map((item) => `Paused for ${esc(item.reason)}${item.until ? ` until ${esc(item.until)}` : ''}.`),
+    ...data.waits.map((item) => `Waited from ${clock(item.start, data.timeZone)} to ${clock(item.end, data.timeZone)}: ${esc(item.reason)}.`),
     ...data.stops.map((item) =>
       `Stopped ${esc(clock(item.start, data.timeZone))} and resumed ` +
       `${esc(clock(item.end, data.timeZone))}.`),
@@ -182,8 +179,8 @@ export function renderHtml(data) {
     const shown = row.items.slice(0, 5);
     const items = shown.map((item) => {
       const run = data.events.filter((entry) => entry.type === 'ran' && entry.id === item.id).at(-1);
-      return `<li>${esc(run?.title ?? 'not recorded')} · ${esc(location(run))}: ` +
-        `${esc(shortReason(item.reason ?? (item.verdict === 'contested' ? 'The judges read it in two ways.' : 'Not enough proof yet.')))}</li>`;
+      const why = item.reason ?? (item.verdict === 'contested' ? 'The judges read it in two ways.' : '');
+      return `<li>${esc(run?.title ?? 'not recorded')} · ${esc(location(run))}${why ? `: ${esc(shortReason(why))}` : ''}</li>`;
     });
     if (row.items.length > 8) items.push(`<li>and ${phrase(row.items.length - 5, 'more', 'more')} in the log</li>`);
     return `<h3>${esc(verdictHeading(row.verdict))}</h3><ul>${items.join('')}</ul>`;

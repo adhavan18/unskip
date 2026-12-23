@@ -35,14 +35,22 @@ export function renderMarkdown(data) {
       (realFixes || uniqueCatches)
     : `Nothing was merged tonight.${data.commonVerdict
       ? ` Most finished tests were ${data.commonVerdict.replaceAll('-', ' ')}.` : ''}`;
-  const calls = data.decisions.slice(0, 5).map((item) => {
+  const callRows = data.decisions.map((item) => {
     const pr = url(item.event.url);
     const quote = item.event.quote ? `\n   ${code(item.event.quote)}` : '';
     const link = pr ? ` [PR ${safe(item.event.number)}](${pr})` : '';
     const answers = item.kind === 'contested' && Array.isArray(item.event.answers)
       ? `\n   ${item.event.answers.map(safe).join('\n   ')}` : '';
-    return `1. **${name(item)}** · ${location(item.run)}\n   ${safe(item.question)}${answers}${quote}${link}`;
+    const others = item.tests > 1 ? `, the same for ${phrase(item.tests - 1, 'more test')} in this file` : '';
+    return `1. **${name(item)}** · ${location(item.run)}${others}\n   ${safe(item.question)}${answers}${quote}${link}`;
   });
+  const calls = callRows.slice(0, 5);
+  if (callRows.length > 5) {
+    calls.push(`\n<details><summary>${phrase(callRows.length - 5, 'more decision')}</summary>\n\n${callRows.slice(5).join('\n')}\n\n</details>`);
+  }
+  const clock = (ms) => ms === undefined ? missing : new Intl.DateTimeFormat('en', {
+    timeZone: data.timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(ms);
   const strength = (item) => {
     if (item.realFix) return 3;
     if (item.check?.onlyThisTest > 0) return 2;
@@ -87,14 +95,15 @@ export function renderMarkdown(data) {
       const outcome = merged ? 'Fixed and merged.' : 'Not merged.';
       return `- SonarQube refused ${safe(title)}: ${safe(said)}. ${outcome}`;
     }),
-    ...data.pauses.map((item) => `- Paused for ${safe(item.reason)}${item.until ? ` until ${safe(item.until)}` : ''}.`),
-    ...data.stops.map(() => '- The process stopped and resumed.'),
+    ...data.waits.map((item) => `- Waited from ${clock(item.start)} to ${clock(item.end)}: ${safe(item.reason)}.`),
+    ...data.stops.map((item) => `- Stopped at ${clock(item.start)}, back at ${clock(item.end)}.`),
     ...data.errors.map((item) => `- Error during ${safe(item.step)} with ${safe(item.message)}.`),
   ];
   const counts = data.left.map((row) => {
     const details = row.items.slice(0, 5).map((item) => {
       const run = data.events.filter((event) => event.type === 'ran' && event.id === item.id).at(-1);
-      return `- ${name({ run, id: item.id })} (${location(run)}): ${shortReason(item.reason ?? (item.verdict === 'contested' ? 'The judges read it in two ways.' : 'Not enough proof yet.'))}`;
+      const why = item.reason ?? (item.verdict === 'contested' ? 'The judges read it in two ways.' : '');
+      return `- ${name({ run, id: item.id })} (${location(run)})${why ? `: ${shortReason(why)}` : ''}`;
     });
     if (row.items.length > 8) details.push(`- and ${phrase(row.items.length - 5, 'more', 'more')} in the log`);
     return `### ${verdictHeading(row.verdict)}\n${details.join('\n')}`;
