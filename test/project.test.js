@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createProject } from '../src/project.js';
 import { tinyProject, git } from './helpers/tiny-project.js';
@@ -41,5 +41,23 @@ test('project.refresh rebuilds only for product changes and serializes using wit
     assert.equal(overlap, false);
     assert.equal(builds, 2);
     assert.equal(measures, 2);
+  } finally { await fixture.cleanup(); }
+});
+
+test('a linked folder is not a change, even when the project only ignores it as a folder', async () => {
+  const fixture = await tinyProject();
+  const target = { ...fixture.target, link: ['node_modules'] };
+  const measure = async () => ({ passed: new Set(), failed: new Set() });
+  const refresh = () => createProject({ repo: fixture.repo, workDir: path.join(fixture.root, 'workdir'), target, log: { write() {} }, measure });
+  try {
+    await fixture.set('.gitignore', 'node_modules/\n');
+    await fixture.commit('ignore the folder');
+    await mkdir(path.join(fixture.repo, 'node_modules'), { recursive: true });
+    const project = refresh();
+    await project.refresh();
+    assert.equal(await git(project.runDir, 'status', '--porcelain', '--', 'node_modules'), '');
+    await refresh().refresh();
+    const rules = await readFile(path.join(fixture.repo, '.git/info/exclude'), 'utf8');
+    assert.equal(rules.split('\n').filter((rule) => rule === '/node_modules').length, 1);
   } finally { await fixture.cleanup(); }
 });
